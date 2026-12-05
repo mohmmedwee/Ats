@@ -15,17 +15,16 @@ their systems by webhook.
 
 | Area | State |
 |---|---|
-| Organizations, hashed API keys, tenant isolation on every query | done |
-| Agents: persona, instructions, knowledge, language, voice, effort, time limit | done |
-| Conversation engine on Claude with tool loop (end call, transfer, custom HTTP tools) | done |
-| Inbound and outbound phone calls over Twilio (speech gather + TTS) | done |
-| Twilio request signature validation | done |
-| Web test console in the dashboard, incl. browser mic and speech | done |
-| Post-call summary, sentiment, outcome, custom field extraction (structured output) | done |
-| Signed `call.ended` webhooks with retries | done |
-| Per-second metering, plans, usage and invoice estimate | done |
-| Recording (with spoken disclosure) | done |
-| Streaming audio (barge-in, sub-second latency), Stripe billing, DNC scrubbing | roadmap |
+| **Arabic-first agents**: 10 Arabic dialects + English, bilingual switching mid-call, Arabic disclosures and fixed lines, reports in Arabic | done |
+| **Live voice**: streaming replies spoken sentence by sentence, barge-in (caller can interrupt), in the browser and on phone calls (Twilio Media Streams) | done |
+| Turn-based phone calls (carrier speech recognition), as a fallback with no speech vendor | done |
+| Conversation engine on Claude with tools (end call, transfer, signed custom HTTP tools) | done |
+| **Company website**: bilingual EN/AR landing page with a live "talk now" demo, pricing, lead form | done |
+| Dashboard (EN/AR, right-to-left): agents, live and text test console, calls, numbers, usage, settings | done |
+| Post-call summary, sentiment, outcome, custom field extraction; signed `call.ended` webhooks | done |
+| **Sovereign / enterprise**: self-hosted model and speech options, PII redaction (Arabic digits included), retention, API key management, audit log | done |
+| Per-second metering, plans, usage | done |
+| SSO, team roles, Stripe billing, SIP trunks, DNC scrubbing, neural VAD | roadmap |
 
 ## Built-in safeguards
 
@@ -50,8 +49,14 @@ cp .env.example .env            # set CALLCRAFT_ADMIN_TOKEN; ant auth login (or 
 uv run uvicorn callcraft.main:app --reload --port 8080
 ```
 
-No API key yet? `CALLCRAFT_LLM_PROVIDER=fake` runs everything offline with a
-deterministic stand-in model.
+- Website: <http://localhost:8080> · Dashboard: <http://localhost:8080/app> · API docs: `/docs`
+- No keys yet? `CALLCRAFT_LLM_PROVIDER=fake` with the default `fake` speech providers runs
+  everything offline: a stand-in model, and tones instead of speech, so you can check the
+  live audio path end to end.
+- For real voices set `CALLCRAFT_STT_PROVIDER=azure`, `CALLCRAFT_TTS_PROVIDER=azure` and the
+  Azure Speech key and region, or point both at a self-hosted speech server
+  ([deployment guide](docs/deployment.md)).
+- To power the homepage demo, create an agent and set `CALLCRAFT_DEMO_AGENT_ID` to its id.
 
 Create an organization (prints the API key once):
 
@@ -60,8 +65,22 @@ curl -X POST localhost:8080/v1/organizations -H "X-Admin-Token: $CALLCRAFT_ADMIN
   -H 'Content-Type: application/json' -d '{"name": "Bright Smile Dental", "plan": "growth"}'
 ```
 
-Open <http://localhost:8080>, paste the key, create an agent, and press **Test this
-agent** to talk to it in the browser. API reference: <http://localhost:8080/docs>.
+Open <http://localhost:8080/app>, paste the key, create an agent, and press **Talk live**
+to speak with it through your microphone (or **Test this agent** to type).
+
+## Live voice
+
+`POST /v1/agents/{id}/live` returns a one-minute token and a WebSocket path. Send 16 kHz
+mono pcm16 as binary frames; receive the agent's audio as binary frames and JSON events
+(`agent`, `caller`, `interrupted`, `clear`, `transfer`, `ended`). `callcraft/static/live.js`
+is a ready browser client. On phone numbers, agents in `live` mode (or `auto` with a speech
+provider configured) are answered with a Media Stream into the same pipeline.
+
+Per turn: voice-activity detection decides the caller has finished (`ENDPOINTING_MS`), speech
+is transcribed (both languages at once for bilingual agents, keeping the more confident
+result), the reply streams from the model, and each sentence is synthesised and sent as
+soon as it is complete. If the caller speaks over the agent, playback is cleared at once
+and the model is told what the caller actually heard.
 
 ## Connect a phone number
 
@@ -111,6 +130,11 @@ Dashboard / REST API ──► api router ──► SQL (agents, numbers, calls,
 Call ends ──► after_call: structured analysis ──► signed call.ended webhook
 ```
 
+- `callcraft/live.py` — live sessions: endpointing, barge-in, sentence streaming; shared
+  by the browser and phone transports in `routers/live.py`.
+- `callcraft/speech.py` — speech-to-text / text-to-speech providers (Azure, self-hosted, fake).
+- `callcraft/audio.py` — G.711 mu-law codec, resampling, voice-activity detection.
+- `callcraft/privacy.py` — redaction, retention, audit log.
 - `callcraft/engine.py` — channel-agnostic: one utterance in, one action (say / hang up /
   transfer) out. Conversation state lives on the call row, so every webhook is stateless
   and any instance can serve it.
@@ -118,7 +142,7 @@ Call ends ──► after_call: structured analysis ──► signed call.ended 
   default for phone latency, refusal handling) and a fake for tests.
 - `callcraft/telephony/twilio.py` — signature validation, TwiML, REST calls.
 - `callcraft/billing.py` — plans and per-second metering.
-- `callcraft/static/index.html` — the dashboard, no build step.
+- `callcraft/static/` — the website (`site.html`), dashboard (`index.html`), and live client; no build step.
 
 The platform runs its own short tool loop over the Messages API rather than a hosted
 agent loop, because each phone turn has to come back within a couple of seconds.
@@ -126,6 +150,6 @@ agent loop, because each phone turn has to come back within a couple of seconds.
 ## Tests
 
 ```bash
-uv run pytest        # 26 tests, no network: fake model, mocked HTTP
+uv run pytest        # 41 tests, no network: fake model and speech, mocked HTTP
 uv run ruff check .
 ```

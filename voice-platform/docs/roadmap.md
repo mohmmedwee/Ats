@@ -6,18 +6,18 @@ Multi-tenant API and dashboard, Claude conversation engine with tools, Twilio in
 outbound, post-call analysis, signed webhooks, metering, built-in disclosure and consent
 guards. See the README.
 
-## Phase 2 — Real-time voice
+## Phase 2 — Real-time voice, Arabic, website, sovereignty (done)
 
-The current channel is turn-based: the carrier recognises speech, we reply with text it
-speaks. It is simple and robust but adds roughly 1.5–3 s per turn and cannot be
-interrupted. Phase 2 adds a streaming channel next to it:
+Live streaming voice with barge-in for browser and phone; Arabic dialects with bilingual
+switching; bilingual public website with live demo; self-hosted model and speech
+providers; redaction, retention, API keys, audit log.
 
-- Twilio Media Streams (WebSocket, 8 kHz mu-law) into our own pipeline.
-- Streaming speech-to-text with endpointing; streaming Claude responses; streaming
-  text-to-speech, sentence by sentence.
-- Barge-in: stop speaking when the caller talks.
-- Target: under one second from end of caller speech to first agent audio.
-- Reuses `ConversationEngine` unchanged; only the channel is new.
+Next in this area:
+- Streaming speech recognition (partial results) and a neural VAD, to shorten each turn
+  and handle noisy lines.
+- Measure end-of-speech to first-audio latency per provider and publish the numbers.
+- Pronunciation dictionaries per agent (brand names, Arabic names, places).
+- More Arabic voices per dialect; voice cloning for brand voices, with consent.
 
 ## Phase 3 — Business readiness
 
@@ -39,8 +39,8 @@ interrupted. Phase 2 adds a streaming channel next to it:
 
 ## Phase 5 — Enterprise
 
-SSO, audit log export, data residency, HIPAA-ready workspace with BAAs, SOC 2,
-white-label for agencies, SIP trunking for contact centres.
+SSO (SAML/OIDC), team members and roles, audit log export, SIP trunking to local carriers,
+HIPAA-ready workspace with BAAs, SOC 2 / local certifications, white-label for agencies.
 
 ## Known limits of the MVP
 
@@ -49,3 +49,8 @@ white-label for agencies, SIP trunking for contact centres.
   the request is not prevented. Route tool traffic through an egress proxy in production.
 - Tables are created at startup; there are no migrations yet.
 - No per-organization rate limits or concurrency enforcement yet (plans define them).
+- Live sessions and the demo rate limit live in process memory: run one worker, or use
+  sticky routing.
+- The energy-based VAD is tuned for clean lines; noisy environments need a neural VAD.
+- Speech vendor adapters are written against their documented REST APIs but have not yet
+  been exercised against live accounts.

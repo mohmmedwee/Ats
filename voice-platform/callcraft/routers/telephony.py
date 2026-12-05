@@ -9,7 +9,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request,
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from callcraft import services
+from callcraft import services, tokens
 from callcraft.db import get_session
 from callcraft.engine import Action
 from callcraft.models import Agent, Call, Organization, PhoneNumber
@@ -38,8 +38,17 @@ async def twilio_params(request: Request, rt: Runtime = Depends(get_runtime)) ->
     return params
 
 
+def _live_twiml(rt: Runtime, call: Call) -> Response:
+    base = rt.settings.public_base_url.rstrip("/")
+    ws_url = base.replace("https://", "wss://", 1).replace("http://", "ws://", 1)
+    token = tokens.make(rt.secret, call.id, ttl_seconds=120)
+    body = twilio.stream(f"{ws_url}/telephony/twilio/media", token)
+    return Response(content=body, media_type=XML)
+
+
 def _twiml(rt: Runtime, agent: Agent, call: Call, action: Action) -> Response:
-    voice = agent.voice or rt.settings.twilio_voice
+    default_voice = "Polly.Hala-Neural" if agent.language.startswith("ar") else ""
+    voice = agent.voice or default_voice or rt.settings.twilio_voice
     lang = agent.language
     if action.transfer_to:
         body = twilio.transfer(action.say, action.transfer_to, voice=voice, language=lang)
@@ -101,6 +110,10 @@ async def inbound(
         )
         session.add(call)
         await session.flush()
+    if rt.live_enabled(agent.voice_mode):
+        await session.commit()
+        await _maybe_record(rt, agent, call)
+        return _live_twiml(rt, call)
     action = rt.engine(org).start(agent, call)
     await services.record(session, call, action)
     await session.commit()
@@ -131,6 +144,9 @@ async def outbound_answered(
         raise HTTPException(403, "call mismatch")
     call.status = "in-progress"
     call.answered_at = call.answered_at or datetime.now(UTC)
+    if rt.live_enabled(agent.voice_mode):
+        await session.commit()
+        return _live_twiml(rt, call)
     action = rt.engine(org).start(agent, call)
     await services.record(session, call, action)
     await session.commit()

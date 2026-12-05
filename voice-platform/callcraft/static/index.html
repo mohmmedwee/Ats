@@ -31,6 +31,7 @@
   input, textarea, select { width: 100%; padding: 8px 10px; border: 1px solid var(--line);
          border-radius: 6px; background: var(--bg); color: var(--ink); font: inherit; }
   textarea { min-height: 80px; resize: vertical; }
+  textarea.code, input.ltr, code { direction: ltr; unicode-bidi: plaintext; }
   textarea.code { font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
   .row { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
   .btn { background: var(--accent); color: var(--accent-ink); border: 0; padding: 8px 14px;
@@ -39,7 +40,7 @@
   .btn.danger { background: var(--warn); color: #fff; }
   .actions { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
   table { width: 100%; border-collapse: collapse; }
-  th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th, td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
   th { color: var(--muted); font-weight: 600; font-size: 12px; }
   tr.click { cursor: pointer; } tr.click:hover { background: var(--chip); }
   .chip { display: inline-block; padding: 1px 8px; border-radius: 99px; background: var(--chip);
@@ -49,7 +50,12 @@
           padding: 12px; background: var(--bg); }
   .msg { margin: 6px 0; max-width: 80%; padding: 8px 12px; border-radius: 10px; }
   .msg.agent { background: var(--chip); }
-  .msg.caller { background: var(--accent); color: var(--accent-ink); margin-left: auto; }
+  .msg.caller { background: var(--accent); color: var(--accent-ink); margin-inline-start: auto; }
+  [dir="rtl"] body { font-family: system-ui, "Segoe UI", "Noto Sans Arabic", "Geeza Pro", Tahoma, sans-serif; }
+  th, td { text-align: start; }
+  .live-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); margin-inline-end: 6px; }
+  .live-dot.on { background: var(--ok); box-shadow: 0 0 0 calc(var(--lvl, 0) * 10px) color-mix(in srgb, var(--ok) 30%, transparent); }
+  .live-dot.agent { background: var(--accent); }
   .msg.tool { font-family: ui-monospace, Menlo, monospace; font-size: 12px; color: var(--muted);
               background: none; border: 1px dashed var(--line); }
   .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
@@ -67,8 +73,10 @@
     <button data-tab="calls">Calls</button>
     <button data-tab="numbers">Numbers</button>
     <button data-tab="usage">Usage</button>
+    <button data-tab="settings">Settings</button>
   </nav>
   <span style="flex:1"></span>
+  <button id="uiLang" class="btn ghost">العربية</button>
   <span id="org" class="muted"></span>
   <button id="logout" class="btn ghost hidden">Sign out</button>
 </header>
@@ -78,7 +86,7 @@
     <h2>Sign in</h2>
     <p class="muted">Paste your organization API key (starts with <code>cc_live_</code>).
       It is kept in this browser only.</p>
-    <input id="key" type="password" placeholder="cc_live_…" autocomplete="off">
+    <input id="key" class="ltr" type="password" placeholder="cc_live_…" autocomplete="off">
     <div class="actions"><button class="btn" id="loginBtn">Continue</button></div>
     <p id="loginErr" class="err"></p>
   </section>
@@ -105,9 +113,16 @@
       <label>Knowledge <small>— hours, services, prices, policies, FAQs. The agent answers only from this.</small></label>
       <textarea id="f_knowledge" style="min-height:120px"></textarea>
       <div class="row">
-        <div><label>Language</label><input id="f_language" value="en-US"></div>
-        <div><label>Voice <small>(Twilio voice name, blank = default)</small></label><input id="f_voice"></div>
-        <div><label>Transfer number <small>(E.164, optional)</small></label><input id="f_transfer_number" placeholder="+14155550100"></div>
+        <div><label>Language / dialect</label><select id="f_language"></select></div>
+        <div><label>Second language <small>— switches when the caller does</small></label><select id="f_secondary_language"></select></div>
+        <div><label>Voice mode</label>
+          <select id="f_voice_mode"><option value="auto">Auto (live when speech is configured)</option><option value="live">Live: streaming, interruptible</option><option value="turn">Turn-based (carrier speech)</option></select></div>
+        <div><label>Reports language</label>
+          <select id="f_report_language"><option value="en">English</option><option value="ar">العربية</option></select></div>
+        <div><label>Live voice <small>(speech provider voice, blank = dialect default)</small></label><input id="f_live_voice" class="ltr" placeholder="ar-SA-ZariyahNeural"></div>
+        <div><label>Second-language live voice</label><input id="f_secondary_live_voice" class="ltr" placeholder="en-US-AvaNeural"></div>
+        <div><label>Carrier voice <small>(turn-based calls, blank = default)</small></label><input id="f_voice" class="ltr"></div>
+        <div><label>Transfer number <small>(E.164, optional)</small></label><input id="f_transfer_number" class="ltr" placeholder="+14155550100"></div>
         <div><label>Max call length (seconds)</label><input id="f_max_call_seconds" type="number" value="600"></div>
         <div><label>Reasoning effort</label>
           <select id="f_effort"><option value="">Platform default (low)</option><option>low</option><option>medium</option><option>high</option></select></div>
@@ -115,7 +130,7 @@
           <select id="f_record_calls"><option value="false">No</option><option value="true">Yes (callers are told)</option></select></div>
       </div>
       <label>Webhook URL <small>— receives <code>call.ended</code> with transcript, summary and extracted fields</small></label>
-      <input id="f_webhook_url" placeholder="https://example.com/hooks/calls">
+      <input id="f_webhook_url" class="ltr" placeholder="https://example.com/hooks/calls">
       <label>Fields to extract after each call <small>— JSON Schema properties</small></label>
       <textarea id="f_extraction_schema" class="code">{}</textarea>
       <label>Tools <small>— JSON list of {name, description, url, input_schema}. We POST signed JSON to url.</small></label>
@@ -123,6 +138,7 @@
       <p id="editorErr" class="err"></p>
       <div class="actions">
         <button class="btn" id="saveAgent">Save</button>
+        <button class="btn" id="talkAgent">🎙 Talk live</button>
         <button class="btn ghost" id="testAgent">Test this agent</button>
         <button class="btn ghost" id="cancelEdit">Close</button>
         <span style="flex:1"></span>
@@ -133,6 +149,8 @@
     <div id="console" class="panel hidden">
       <div style="display:flex;align-items:center;gap:8px">
         <h2 style="flex:1">Test console <span class="chip" id="consoleAgent"></span></h2>
+        <span id="liveState" class="muted"><span class="live-dot" id="liveDot"></span><span id="liveLabel"></span></span>
+        <button class="btn" id="talkLive">🎙 Talk live</button>
         <label style="margin:0;font-weight:400"><input type="checkbox" id="speak" style="width:auto"> Speak replies</label>
         <button class="btn ghost" id="endSession">End call</button>
       </div>
@@ -162,11 +180,34 @@
         <code id="inboundUrl"></code> and its status callback to <code id="statusUrl"></code>.</p>
       <table><thead><tr><th>Number</th><th>Agent</th></tr></thead><tbody id="numberRows"></tbody></table>
       <div class="row" style="margin-top:12px">
-        <div><label>Number (E.164)</label><input id="n_e164" placeholder="+14155550123"></div>
+        <div><label>Number (E.164)</label><input id="n_e164" class="ltr" placeholder="+14155550123"></div>
         <div><label>Agent</label><select id="n_agent"></select></div>
       </div>
       <p id="numberErr" class="err"></p>
       <div class="actions"><button class="btn" id="addNumber">Add number</button></div>
+    </div>
+  </section>
+
+  <section id="settings" class="hidden">
+    <div class="panel">
+      <h2>Data governance</h2>
+      <div class="row">
+        <div><label>Keep transcripts for (days) <small>— 0 keeps them forever</small></label><input id="s_retention" type="number" min="0"></div>
+        <div><label>Redact personal data in transcripts</label>
+          <select id="s_redact"><option value="false">No</option><option value="true">Yes: mask phone numbers, IDs, IBANs, emails</option></select></div>
+      </div>
+      <p id="settingsMsg" class="muted"></p>
+      <div class="actions"><button class="btn" id="saveSettings">Save</button></div>
+    </div>
+    <div class="panel">
+      <h2>API keys</h2>
+      <table><thead><tr><th>Name</th><th>Prefix</th><th>Created</th><th></th></tr></thead><tbody id="keyRows"></tbody></table>
+      <div class="actions"><input id="k_name" placeholder="Key name, e.g. crm-integration" style="max-width:320px"><button class="btn" id="newKey">Create key</button></div>
+      <p id="keyMsg" class="err"></p>
+    </div>
+    <div class="panel">
+      <h2>Audit log</h2>
+      <table><thead><tr><th>When</th><th>Action</th><th>Target</th><th>By</th></tr></thead><tbody id="auditRows"></tbody></table>
     </div>
   </section>
 
@@ -180,7 +221,8 @@
   </section>
 </main>
 
-<script>
+<script type="module">
+import { LiveCall } from "/static/live.js";
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => {
   const n = Object.assign(document.createElement(tag), props);
@@ -226,9 +268,9 @@ $("logout").onclick = () => { localStorage.removeItem("cc_key"); location.reload
 document.querySelectorAll("#nav button").forEach(b => b.onclick = () => show(b.dataset.tab));
 
 function show(tab) {
-  for (const t of ["agents", "calls", "numbers", "usage"]) $(t).classList.toggle("hidden", t !== tab);
+  for (const t of ["agents", "calls", "numbers", "usage", "settings"]) $(t).classList.toggle("hidden", t !== tab);
   document.querySelectorAll("#nav button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
-  ({ agents: loadAgents, calls: loadCalls, numbers: loadNumbers, usage: loadUsage })[tab]();
+  ({ agents: loadAgents, calls: loadCalls, numbers: loadNumbers, usage: loadUsage, settings: loadSettings })[tab]();
 }
 
 // --- agents ---
@@ -246,15 +288,23 @@ async function loadAgents() {
 }
 
 const FIELDS = ["name", "company_name", "greeting", "instructions", "knowledge", "language", "voice",
-                "transfer_number", "max_call_seconds", "effort", "record_calls", "webhook_url"];
+                "transfer_number", "max_call_seconds", "effort", "record_calls", "webhook_url",
+                "secondary_language", "voice_mode", "report_language", "live_voice", "secondary_live_voice"];
+const LANGS = [["ar-SA", "العربية — السعودية"], ["ar-AE", "العربية — الإمارات"], ["ar-KW", "العربية — الكويت"],
+  ["ar-QA", "العربية — قطر"], ["ar-BH", "العربية — البحرين"], ["ar-OM", "العربية — عُمان"], ["ar-EG", "العربية — مصر"],
+  ["ar-JO", "العربية — الأردن"], ["ar-LB", "العربية — لبنان"], ["ar-MA", "العربية — المغرب"], ["ar", "العربية الفصحى"],
+  ["en-US", "English (US)"], ["en-GB", "English (UK)"], ["fr-FR", "Français"], ["ur-PK", "اردو"]];
+$("f_language").replaceChildren(...LANGS.map(([v, n]) => el("option", { value: v }, n)));
+$("f_secondary_language").replaceChildren(el("option", { value: "" }, "—"), ...LANGS.map(([v, n]) => el("option", { value: v }, n)));
 function edit(a) {
   current = a;
-  $("editorTitle").textContent = a ? `Edit ${a.name}` : "New agent";
-  for (const f of FIELDS) $("f_" + f).value = a ? (a[f] ?? "") : ({ language: "en-US", max_call_seconds: 600, record_calls: "false" }[f] ?? "");
+  $("editorTitle").textContent = a ? `${tr("Edit")} ${a.name}` : tr("New agent");
+  for (const f of FIELDS) $("f_" + f).value = String(a ? (a[f] ?? "") : ({ language: "ar-SA", secondary_language: "en-US", max_call_seconds: 600, record_calls: "false", voice_mode: "auto", report_language: "en" }[f] ?? ""));
   $("f_extraction_schema").value = JSON.stringify(a ? a.extraction_schema : {}, null, 2);
   $("f_tools").value = JSON.stringify(a ? a.tools : [], null, 2);
   $("deleteAgent").classList.toggle("hidden", !a);
   $("testAgent").classList.toggle("hidden", !a);
+  $("talkAgent").classList.toggle("hidden", !a);
   $("editorErr").textContent = "";
   $("editor").classList.remove("hidden");
   $("editor").scrollIntoView({ behavior: "smooth" });
@@ -269,6 +319,7 @@ $("saveAgent").onclick = async () => {
     body.max_call_seconds = Number(body.max_call_seconds);
     body.record_calls = body.record_calls === "true";
     body.transfer_number = body.transfer_number || null;
+    body.secondary_language = body.secondary_language || null;
     body.webhook_url = body.webhook_url || null;
     body.extraction_schema = JSON.parse($("f_extraction_schema").value || "{}");
     body.tools = JSON.parse($("f_tools").value || "[]");
@@ -392,6 +443,138 @@ async function loadUsage() {
     stat("Plan", u.plan), stat("Estimated bill", money(u.estimate.total_cents)));
   $("usageRows").replaceChildren(...u.by_agent.map(r => el("tr", {}, el("td", {}, name[r.agent_id] || r.agent_id), el("td", {}, String(r.calls)), el("td", {}, String(r.minutes)))));
 }
+
+// --- live talk in the console ---
+let live = null;
+function liveUI(state) {
+  const dot = $("liveDot");
+  dot.className = "live-dot" + (state === "listening" ? " on" : state === "speaking" ? " on agent" : "");
+  $("liveLabel").textContent = state === "off" ? "" : tr(state === "speaking" ? "Agent speaking" : state === "connecting" ? "Connecting…" : "Listening");
+  $("talkLive").textContent = state === "off" ? "🎙 " + tr("Talk live") : tr("Hang up");
+}
+$("talkLive").onclick = async () => {
+  if (live?.active) { live.stop(); return; }
+  if (!current) return;
+  $("console").classList.remove("hidden");
+  $("chat").replaceChildren();
+  liveUI("connecting");
+  live = new LiveCall({
+    onLevel: (v) => $("liveDot").style.setProperty("--lvl", v.toFixed(2)),
+    onEvent: (e) => {
+      if (e.type === "connected") liveUI("listening");
+      if (e.type === "agent") bubble("agent", e.text);
+      if (e.type === "caller") bubble("caller", e.text);
+      if (e.type === "interrupted") bubble("tool", tr("(caller interrupted)"));
+      if (e.type === "transfer") bubble("tool", `→ ${tr("transferred to")} ${e.to}`);
+      if (e.type === "agent_speaking") liveUI("speaking");
+      if (e.type === "agent_quiet") liveUI("listening");
+      if (e.type === "ended") bubble("tool", tr("Call ended. Analysis will appear under Calls."));
+      if (e.type === "closed") liveUI("off");
+    },
+  });
+  try {
+    await live.start(() => api(`/v1/agents/${current.id}/live`, { method: "POST" }));
+  } catch (err) { bubble("tool", tr("Could not start live audio: ") + err.message); liveUI("off"); }
+};
+
+$("talkAgent").onclick = () => {
+  $("console").classList.remove("hidden");
+  $("consoleAgent").textContent = current.name;
+  $("console").scrollIntoView({ behavior: "smooth" });
+  $("talkLive").onclick();
+};
+
+// --- settings ---
+async function loadSettings() {
+  const s = await api("/v1/organization/settings");
+  $("s_retention").value = s.retention_days;
+  $("s_redact").value = String(s.redact_pii);
+  const keys = await api("/v1/api-keys");
+  $("keyRows").replaceChildren(...keys.map((k) => {
+    const btn = el("button", { className: "btn ghost" }, tr("Revoke"));
+    btn.onclick = async () => {
+      if (!confirm(tr("Revoke this key? Apps using it stop working."))) return;
+      try { await api(`/v1/api-keys/${k.id}`, { method: "DELETE" }); loadSettings(); }
+      catch (e) { $("keyMsg").textContent = e.message; }
+    };
+    return el("tr", {}, el("td", {}, k.name), el("td", {}, el("code", {}, `cc_live_${k.prefix}_…`)),
+      el("td", { className: "muted" }, fmtTime(k.created_at)), el("td", {}, k.revoked_at ? el("span", { className: "chip" }, tr("revoked")) : btn));
+  }));
+  const events = await api("/v1/audit-events");
+  $("auditRows").replaceChildren(...events.map((e) => el("tr", {}, el("td", { className: "muted" }, fmtTime(e.created_at)),
+    el("td", {}, el("code", {}, e.action)), el("td", {}, e.target), el("td", { className: "muted" }, e.actor))));
+}
+$("saveSettings").onclick = async () => {
+  try {
+    await api("/v1/organization/settings", { method: "PUT", body: JSON.stringify({ retention_days: Number($("s_retention").value), redact_pii: $("s_redact").value === "true" }) });
+    $("settingsMsg").textContent = tr("Saved."); loadSettings();
+  } catch (e) { $("settingsMsg").textContent = e.message; }
+};
+$("newKey").onclick = async () => {
+  try {
+    const k = await api("/v1/api-keys", { method: "POST", body: JSON.stringify({ name: $("k_name").value.trim() || "key" }) });
+    $("keyMsg").className = "muted";
+    $("keyMsg").textContent = tr("Copy this key now; it will not be shown again: ") + k.api_key;
+    $("k_name").value = ""; loadSettings();
+  } catch (e) { $("keyMsg").className = "err"; $("keyMsg").textContent = e.message; }
+};
+
+// --- interface language (English / Arabic, right-to-left) ---
+const AR = {
+  "Agents": "الوكلاء", "Calls": "المكالمات", "Numbers": "الأرقام", "Usage": "الاستخدام", "Settings": "الإعدادات",
+  "Sign out": "تسجيل الخروج", "Sign in": "تسجيل الدخول", "Continue": "متابعة", "New agent": "وكيل جديد",
+  "Name": "الاسم", "Company": "الجهة", "Language": "اللغة", "Tools": "الأدوات", "Updated": "آخر تحديث",
+  "Agent name": "اسم الوكيل", "Greeting": "الترحيب", "Instructions": "التعليمات", "Knowledge": "المعرفة",
+  "Language / dialect": "اللغة / اللهجة", "Second language": "لغة ثانية", "Voice mode": "وضع الصوت",
+  "Reports language": "لغة التقارير", "Live voice": "الصوت المباشر", "Second-language live voice": "صوت اللغة الثانية",
+  "Carrier voice": "صوت شركة الاتصالات", "Transfer number": "رقم التحويل", "Max call length (seconds)": "أقصى مدة للمكالمة (ثانية)",
+  "Reasoning effort": "مستوى التفكير", "Record calls": "تسجيل المكالمات", "Webhook URL": "رابط الإشعارات",
+  "Fields to extract after each call": "الحقول المستخرجة بعد كل مكالمة", "Save": "حفظ", "Test this agent": "جرّب هذا الوكيل",
+  "Close": "إغلاق", "Delete": "حذف", "Test console": "وحدة التجربة", "End call": "إنهاء المكالمة", "Send": "إرسال",
+  "Talk live": "تحدث مباشرة", "Hang up": "إنهاء", "Listening": "أسمعك", "Agent speaking": "الوكيل يتكلم", "Connecting…": "جارٍ الاتصال…",
+  "Speak replies": "انطق الردود", "When": "الوقت", "Direction": "الاتجاه", "From → To": "من ← إلى", "Status": "الحالة",
+  "Length": "المدة", "Sentiment": "الانطباع", "Summary": "الملخص", "Extracted": "البيانات المستخرجة", "Transcript": "النص الكامل",
+  "Phone numbers": "أرقام الهاتف", "Number": "الرقم", "Agent": "الوكيل", "Add number": "إضافة رقم",
+  "Data governance": "حوكمة البيانات", "API keys": "مفاتيح الوصول", "Audit log": "سجل التدقيق", "Create key": "إنشاء مفتاح",
+  "Prefix": "البادئة", "Created": "تاريخ الإنشاء", "Action": "الإجراء", "Target": "الهدف", "By": "بواسطة", "Revoke": "إلغاء",
+  "revoked": "ملغى", "Saved.": "تم الحفظ.", "(caller interrupted)": "(قاطع المتصل)", "transferred to": "تم التحويل إلى",
+  "Call ended. Analysis will appear under Calls.": "انتهت المكالمة. سيظهر التحليل في صفحة المكالمات.",
+  "Usage — last 30 days": "الاستخدام — آخر ٣٠ يوماً", "By agent": "حسب الوكيل", "Minutes": "الدقائق", "Plan": "الباقة",
+  "Estimated bill": "الفاتورة التقديرية", "Keep transcripts for (days)": "الاحتفاظ بالنصوص (أيام)",
+  "Redact personal data in transcripts": "إخفاء البيانات الشخصية في النصوص",
+  "Revoke this key? Apps using it stop working.": "إلغاء هذا المفتاح؟ ستتوقف التطبيقات التي تستخدمه.",
+  "Copy this key now; it will not be shown again: ": "انسخ المفتاح الآن، لن يظهر مرة أخرى: ",
+  "Could not start live audio: ": "تعذر بدء الصوت المباشر: ",
+  "Edit": "تعديل", "🎙 Talk live": "🎙 تحدث مباشرة", "🎙 Hold to talk": "🎙 اضغط مطولاً للتحدث",
+  "— the first thing callers hear. The platform adds an AI disclosure if yours lacks one.": "— أول ما يسمعه المتصل. تضيف المنصة إفصاحاً بأنه ذكاء اصطناعي إذا لم يتضمنه ترحيبك.",
+  "— role, goals, tone, what to collect, when to transfer": "— الدور والأهداف والأسلوب، وما يجب جمعه، ومتى يحوّل المكالمة",
+  "— hours, services, prices, policies, FAQs. The agent answers only from this.": "— أوقات الدوام والخدمات والأسعار والسياسات والأسئلة الشائعة. الوكيل يجيب منها فقط.",
+  "— switches when the caller does": "— يتحول إليها إذا تكلم بها المتصل",
+  "(speech provider voice, blank = dialect default)": "(صوت مزود النطق، فارغ = الافتراضي للهجة)",
+  "(turn-based calls, blank = default)": "(للمكالمات بالتناوب، فارغ = الافتراضي)",
+  "(E.164, optional)": "(بصيغة دولية، اختياري)",
+  "Talk to your agent as a caller would. Uses the same engine and tools as phone calls; not billed.": "تحدث مع وكيلك كما يفعل المتصل. نفس المحرك والأدوات المستخدمة في المكالمات الهاتفية، وبدون رسوم.",
+  "— JSON Schema properties": "— خصائص JSON Schema",
+};
+let UI = localStorage.getItem("ui_lang") || "en";
+const tr = (s) => (UI === "ar" && AR[s]) || s;
+const original = new Map();
+function applyUI() {
+  document.documentElement.lang = UI;
+  document.documentElement.dir = UI === "ar" ? "rtl" : "ltr";
+  $("uiLang").textContent = UI === "ar" ? "English" : "العربية";
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (n.parentElement.closest("script, .chat, td, code, pre, option, #uiLang")) continue;
+    const raw = original.get(n) ?? n.nodeValue;
+    original.set(n, raw);
+    const key = raw.trim();
+    if (key && AR[key]) n.nodeValue = UI === "ar" ? raw.replace(key, AR[key]) : raw;
+  }
+  liveUI(live?.active ? "listening" : "off");
+}
+$("uiLang").onclick = () => { UI = UI === "ar" ? "en" : "ar"; localStorage.setItem("ui_lang", UI); applyUI(); };
+applyUI();
 
 if (KEY) login();
 </script>

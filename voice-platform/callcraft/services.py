@@ -17,6 +17,7 @@ from callcraft.db import sessionmaker
 from callcraft.engine import Action
 from callcraft.models import Agent, Call, Organization, Turn
 from callcraft.netguard import UnsafeURLError, ensure_public_url
+from callcraft.privacy import redact
 from callcraft.runtime import Runtime
 from callcraft.signing import sign
 
@@ -32,12 +33,12 @@ async def record(session: AsyncSession, call: Call, action: Action) -> None:
             select(func.coalesce(func.max(Turn.seq), 0)).where(Turn.call_id == call.id)
         )
     ).scalar_one()
+    org = await session.get(Organization, call.organization_id)
+    scrub = org is not None and org.redact_pii
     for i, event in enumerate(action.events, start=1):
-        session.add(
-            Turn(
-                call_id=call.id, seq=next_seq + i, role=event.role, text=event.text, meta=event.meta
-            )
-        )
+        text = redact(event.text) if scrub else event.text
+        meta = {k: redact(str(v)) for k, v in event.meta.items()} if scrub else event.meta
+        session.add(Turn(call_id=call.id, seq=next_seq + i, role=event.role, text=text, meta=meta))
     if action.end_reason and not call.end_reason:
         call.end_reason = action.end_reason
 
@@ -66,6 +67,8 @@ async def finalize(
         start = _aware(call.answered_at)
         duration_seconds = int((now - start).total_seconds()) if start else 0
     call.duration_seconds = max(0, duration_seconds)
+    # The raw model conversation is only needed while the call is live.
+    call.llm_messages = []
     # The web test console is free; phone minutes are metered.
     if call.direction != "web":
         call.billed_cents = billing.call_charge_cents(
@@ -126,7 +129,12 @@ async def after_call(rt: Runtime, call_id: str) -> None:
                     "instructions.",
                     prompt=f"<transcript>\n{transcript_text(call.turns)}\n</transcript>\n\n"
                     "Summarise the call in two sentences, classify the caller's sentiment, "
-                    "state the outcome in a few words, and extract the requested fields.",
+                    "state the outcome in a few words, and extract the requested fields. "
+                    + (
+                        "Write the summary and outcome in Arabic."
+                        if agent.report_language == "ar"
+                        else "Write the summary and outcome in English."
+                    ),
                     schema=_analysis_schema(agent),
                     model=rt.settings.analysis_model,
                 )

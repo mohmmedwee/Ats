@@ -5,18 +5,28 @@ from __future__ import annotations
 import hmac
 import secrets
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, status
-from pydantic import BaseModel, Field
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    status,
+)
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from callcraft import billing, services
+from callcraft import billing, privacy, services
 from callcraft.auth import current_org, new_api_key
 from callcraft.db import get_session
-from callcraft.models import Agent, ApiKey, Call, Organization, PhoneNumber
+from callcraft.models import Agent, ApiKey, AuditEvent, Call, Organization, PhoneNumber
 from callcraft.runtime import Runtime, get_runtime
 from callcraft.schemas import (
     AgentIn,
@@ -68,6 +78,9 @@ async def create_org(
     await session.flush()
     full, prefix, digest = new_api_key()
     session.add(ApiKey(organization_id=org.id, prefix=prefix, secret_hash=digest))
+    await privacy.audit(
+        session, org.id, "admin", "organization.created", org.id, {"plan": body.plan}
+    )
     await session.commit()
     return OrgCreated(
         id=org.id, name=org.name, plan=org.plan, api_key=full, webhook_secret=org.webhook_secret
@@ -103,11 +116,16 @@ async def list_agents(
 @router.post("/agents", response_model=AgentOut, status_code=201)
 async def create_agent(
     body: AgentIn,
+    request: Request,
     org: Organization = Depends(current_org),
     session: AsyncSession = Depends(get_session),
 ) -> Agent:
     agent = Agent(organization_id=org.id, **body.to_row())
     session.add(agent)
+    await session.flush()
+    await privacy.audit(
+        session, org.id, _actor(request), "agent.created", agent.id, {"name": agent.name}
+    )
     await session.commit()
     return agent
 
@@ -125,12 +143,17 @@ async def get_agent(
 async def update_agent(
     agent_id: str,
     body: AgentIn,
+    request: Request,
     org: Organization = Depends(current_org),
     session: AsyncSession = Depends(get_session),
 ) -> Agent:
     agent = await _agent(session, org, agent_id)
+    changed = [k for k, v in body.to_row().items() if getattr(agent, k) != v]
     for key, value in body.to_row().items():
         setattr(agent, key, value)
+    await privacy.audit(
+        session, org.id, _actor(request), "agent.updated", agent.id, {"fields": changed}
+    )
     await session.commit()
     await session.refresh(agent)
     return agent
@@ -139,6 +162,7 @@ async def update_agent(
 @router.delete("/agents/{agent_id}", status_code=204)
 async def delete_agent(
     agent_id: str,
+    request: Request,
     org: Organization = Depends(current_org),
     session: AsyncSession = Depends(get_session),
 ) -> None:
@@ -152,6 +176,7 @@ async def delete_agent(
     for number in numbers.scalars():
         number.agent_id = None
     await session.delete(agent)
+    await privacy.audit(session, org.id, _actor(request), "agent.deleted", agent_id)
     await session.commit()
 
 
@@ -169,6 +194,7 @@ async def list_numbers(
 @router.post("/phone-numbers", response_model=PhoneNumberOut, status_code=201)
 async def add_number(
     body: PhoneNumberIn,
+    request: Request,
     org: Organization = Depends(current_org),
     session: AsyncSession = Depends(get_session),
 ) -> PhoneNumber:
@@ -181,6 +207,15 @@ async def add_number(
         raise HTTPException(409, "number already registered")
     number = PhoneNumber(organization_id=org.id, e164=body.e164, agent_id=body.agent_id)
     session.add(number)
+    await session.flush()
+    await privacy.audit(
+        session,
+        org.id,
+        _actor(request),
+        "phone_number.added",
+        number.id,
+        {"e164": number.e164, "agent_id": number.agent_id},
+    )
     await session.commit()
     return number
 
@@ -189,6 +224,7 @@ async def add_number(
 async def assign_number(
     number_id: str,
     body: PhoneNumberIn,
+    request: Request,
     org: Organization = Depends(current_org),
     session: AsyncSession = Depends(get_session),
 ) -> PhoneNumber:
@@ -200,6 +236,14 @@ async def assign_number(
     if body.agent_id:
         await _agent(session, org, body.agent_id)
     number.agent_id = body.agent_id
+    await privacy.audit(
+        session,
+        org.id,
+        _actor(request),
+        "phone_number.assigned",
+        number.id,
+        {"agent_id": body.agent_id},
+    )
     await session.commit()
     return number
 
@@ -240,6 +284,7 @@ async def get_call(
 @router.post("/calls", response_model=CallOut, status_code=201)
 async def place_call(
     body: OutboundCallIn,
+    request: Request,
     org: Organization = Depends(current_org),
     session: AsyncSession = Depends(get_session),
     rt: Runtime = Depends(get_runtime),
@@ -271,6 +316,15 @@ async def place_call(
         status="queued",
     )
     session.add(call)
+    await session.flush()
+    await privacy.audit(
+        session,
+        org.id,
+        _actor(request),
+        "call.placed",
+        call.id,
+        {"to": body.to, "consent_confirmed": True, "recipient_timezone": body.recipient_timezone},
+    )
     await session.commit()
     base = rt.settings.public_base_url.rstrip("/")
     try:
@@ -394,3 +448,140 @@ async def usage(
         ],
         "estimate": billing.period_invoice_cents(total_seconds, plan),
     }
+
+
+# --- Organization settings, API keys, audit log (enterprise) -----------------------
+
+
+def _actor(request: Request) -> str:
+    return getattr(request.state, "actor", "unknown")
+
+
+class OrgSettings(BaseModel):
+    retention_days: int = Field(ge=0, le=3650, description="0 keeps transcripts forever")
+    redact_pii: bool = Field(description="Mask phone numbers, emails, IDs in stored transcripts")
+
+
+@router.get("/organization/settings", response_model=OrgSettings)
+async def get_org_settings(org: Organization = Depends(current_org)) -> OrgSettings:
+    return OrgSettings(retention_days=org.retention_days, redact_pii=org.redact_pii)
+
+
+@router.put("/organization/settings", response_model=OrgSettings)
+async def put_org_settings(
+    body: OrgSettings,
+    request: Request,
+    org: Organization = Depends(current_org),
+    session: AsyncSession = Depends(get_session),
+) -> OrgSettings:
+    org = await session.merge(org)
+    before = {"retention_days": org.retention_days, "redact_pii": org.redact_pii}
+    org.retention_days, org.redact_pii = body.retention_days, body.redact_pii
+    await privacy.audit(
+        session,
+        org.id,
+        _actor(request),
+        "organization.settings_updated",
+        org.id,
+        {"before": before, "after": body.model_dump()},
+    )
+    await session.commit()
+    return body
+
+
+class KeyOut(BaseModel):
+    id: str
+    name: str
+    prefix: str
+    created_at: datetime
+    revoked_at: datetime | None
+
+
+class KeyCreated(KeyOut):
+    api_key: str
+
+
+class KeyIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+
+
+@router.get("/api-keys", response_model=list[KeyOut])
+async def list_keys(
+    org: Organization = Depends(current_org), session: AsyncSession = Depends(get_session)
+) -> list[KeyOut]:
+    rows = await session.execute(
+        select(ApiKey).where(ApiKey.organization_id == org.id).order_by(ApiKey.created_at)
+    )
+    return [
+        KeyOut(
+            id=k.id, name=k.name, prefix=k.prefix, created_at=k.created_at, revoked_at=k.revoked_at
+        )
+        for k in rows.scalars()
+    ]
+
+
+@router.post("/api-keys", response_model=KeyCreated, status_code=201)
+async def create_key(
+    body: KeyIn,
+    request: Request,
+    org: Organization = Depends(current_org),
+    session: AsyncSession = Depends(get_session),
+) -> KeyCreated:
+    full, prefix, digest = new_api_key()
+    key = ApiKey(organization_id=org.id, name=body.name, prefix=prefix, secret_hash=digest)
+    session.add(key)
+    await session.flush()
+    await privacy.audit(
+        session, org.id, _actor(request), "api_key.created", key.id, {"name": body.name}
+    )
+    await session.commit()
+    return KeyCreated(
+        id=key.id,
+        name=key.name,
+        prefix=prefix,
+        created_at=key.created_at,
+        revoked_at=None,
+        api_key=full,
+    )
+
+
+@router.delete("/api-keys/{key_id}", status_code=204)
+async def revoke_key(
+    key_id: str,
+    request: Request,
+    org: Organization = Depends(current_org),
+    session: AsyncSession = Depends(get_session),
+) -> None:
+    key = await session.get(ApiKey, key_id)
+    if key is None or key.organization_id != org.id:
+        raise HTTPException(404, "key not found")
+    if key.id == _actor(request):
+        raise HTTPException(409, "you cannot revoke the key you are using")
+    key.revoked_at = key.revoked_at or datetime.now(UTC)
+    await privacy.audit(session, org.id, _actor(request), "api_key.revoked", key.id)
+    await session.commit()
+
+
+class AuditOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    actor: str
+    action: str
+    target: str
+    detail: dict[str, Any]
+    created_at: datetime
+
+
+@router.get("/audit-events", response_model=list[AuditOut])
+async def audit_events(
+    org: Organization = Depends(current_org),
+    session: AsyncSession = Depends(get_session),
+    limit: int = Query(default=100, ge=1, le=500),
+) -> list[AuditEvent]:
+    rows = await session.execute(
+        select(AuditEvent)
+        .where(AuditEvent.organization_id == org.id)
+        .order_by(AuditEvent.id.desc())
+        .limit(limit)
+    )
+    return list(rows.scalars())

@@ -174,3 +174,47 @@ async def test_custom_tool_refuses_private_addresses(url: str) -> None:
     action = await eng.handle(a, c, "book it")
     assert not called
     assert "misconfigured" in action.events[1].meta["result"]
+
+
+def test_arabic_agent_discloses_in_arabic_and_gets_dialect_guidance() -> None:
+    a = agent(
+        language="ar-SA",
+        secondary_language="en-US",
+        greeting="كيف أقدر أخدمك؟",
+        company_name="عيادة الابتسامة",
+        record_calls=True,
+    )
+    line = opening_line(a)
+    assert line.startswith("مرحباً، معك Ava، مساعد ذكاء اصطناعي من عيادة الابتسامة.")
+    assert line.endswith("قد يتم تسجيل هذه المكالمة.")
+    prompt = system_prompt(a, call())
+    assert "Saudi Arabic" in prompt and "bilingual" in prompt and "English (en-US)" in prompt
+    # A greeting that already says it's an AI, in Arabic, is not prefixed again.
+    assert opening_line(agent(language="ar-SA", greeting="أنا مساعد ذكاء اصطناعي")) == (
+        "أنا مساعد ذكاء اصطناعي"
+    )
+
+
+async def test_arabic_platform_lines_and_reply() -> None:
+    a, c = agent(language="ar-EG"), call()
+    eng = engine()
+    eng.start(a, c)
+    reply = await eng.handle(a, c, "عندكم مواعيد بكرة؟")
+    assert "عندكم مواعيد بكرة؟" in reply.say
+    assert (await eng.handle(a, c, None)).say == "عفواً، هل أنت معي؟"
+    bye = await eng.handle(a, c, "شكراً مع السلامة")
+    assert bye.hangup
+
+
+async def test_streaming_text_and_note_reach_the_model() -> None:
+    a, c = agent(), call()
+    eng = engine()
+    eng.start(a, c)
+    chunks: list[str] = []
+
+    async def sink(t: str) -> None:
+        chunks.append(t)
+
+    await eng.handle(a, c, "hello", on_text=sink, note="[note]")
+    assert "".join(chunks).strip().startswith("I heard:")
+    assert c.llm_messages[2]["content"] == "[note]\n\nhello"

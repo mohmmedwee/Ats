@@ -6,7 +6,7 @@ import hashlib
 import hmac
 import secrets
 
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import Depends, Header, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -29,6 +29,7 @@ def _parse(full: str) -> str | None:
 
 
 async def current_org(
+    request: Request,
     authorization: str | None = Header(default=None),
     session: AsyncSession = Depends(get_session),
 ) -> Organization:
@@ -57,5 +58,6 @@ async def current_org(
         if hmac.compare_digest(key.secret_hash, digest):
             org = await session.get(Organization, key.organization_id)
             if org is not None:
+                request.state.actor = key.id
                 return org
     raise unauthorized

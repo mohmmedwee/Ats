@@ -65,6 +65,20 @@ def transfer(text: str, number: str, *, voice: str, language: str) -> str:
     )
 
 
+def dial_twiml(number: str) -> str:
+    return f"<Response><Dial>{escape(number)}</Dial></Response>"
+
+
+def stream(ws_url: str, token: str) -> str:
+    """Hand the call's audio to our live pipeline over a Media Streams WebSocket."""
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?><Response><Connect>'
+        f"<Stream url={quoteattr(ws_url)}>"
+        f'<Parameter name="token" value={quoteattr(token)}/>'
+        "</Stream></Connect></Response>"
+    )
+
+
 class TwilioClient:
     def __init__(self, account_sid: str, auth_token: str, http: httpx.AsyncClient) -> None:
         self.account_sid = account_sid
@@ -97,6 +111,15 @@ class TwilioClient:
         )
         resp.raise_for_status()
         return str(resp.json()["sid"])
+
+    async def update_call(self, call_sid: str, data: dict[str, str]) -> None:
+        """Hang up ({"Status": "completed"}) or redirect ({"Twiml": ...}) a live call."""
+        resp = await self.http.post(
+            f"{self.base}/Calls/{call_sid}.json",
+            data=data,
+            auth=(self.account_sid, self.auth_token),
+        )
+        resp.raise_for_status()
 
     async def start_recording(self, call_sid: str, callback_url: str) -> None:
         resp = await self.http.post(

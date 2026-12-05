@@ -10,14 +10,19 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any, ClassVar, Protocol
 
 import anthropic
+import httpx
 
 from callcraft.config import Settings
 
 REFUSAL_LINE = "I'm sorry, I can't help with that. Is there anything else I can do for you?"
+
+# Receives reply text as it is generated, so speech can start before the reply ends.
+TextSink = Callable[[str], Awaitable[None]]
 
 
 @dataclass
@@ -45,6 +50,7 @@ class LLM(Protocol):
         tools: list[dict[str, Any]],
         model: str,
         effort: str,
+        on_text: TextSink | None = None,
     ) -> LLMResult: ...
 
     async def extract(
@@ -68,21 +74,28 @@ class AnthropicLLM:
         tools: list[dict[str, Any]],
         model: str,
         effort: str,
+        on_text: TextSink | None = None,
     ) -> LLMResult:
-        kwargs: dict[str, Any] = {}
-        if tools:
-            kwargs["tools"] = tools
-        response = await self._client.beta.messages.create(
+        kwargs: dict[str, Any] = dict(
             model=model,
-            max_tokens=16000,
             # The persona prompt is identical on every turn of a call: cache it.
             system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
-            messages=messages,  # type: ignore[arg-type]
-            output_config={"effort": effort},  # type: ignore[typeddict-item]
+            messages=messages,
+            output_config={"effort": effort},
             betas=self._BETAS,
-            fallbacks="default",  # type: ignore[arg-type]
-            **kwargs,
+            fallbacks="default",
         )
+        if tools:
+            kwargs["tools"] = tools
+        if on_text is None:
+            response = await self._client.beta.messages.create(max_tokens=16000, **kwargs)
+        else:
+            # Tool inputs here are tiny and only acted on from the final message, so
+            # eager input streaming buys nothing; text deltas go straight to speech.
+            async with self._client.beta.messages.stream(max_tokens=64000, **kwargs) as stream:
+                async for delta in stream.text_stream:
+                    await on_text(delta)
+                response = await stream.get_final_message()
         content = [block.model_dump(mode="json", exclude_none=True) for block in response.content]
         if response.stop_reason == "refusal":
             return LLMResult(text=REFUSAL_LINE, assistant_content=[], stop_reason="refusal")
@@ -135,7 +148,15 @@ class FakeLLM:
         tools: list[dict[str, Any]],
         model: str,
         effort: str,
+        on_text: TextSink | None = None,
     ) -> LLMResult:
+        result = self._decide(messages, tools)
+        if on_text and result.text:
+            for word in result.text.split(" "):
+                await on_text(word + " ")
+        return result
+
+    def _decide(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> LLMResult:
         last = messages[-1]
         tool_names = {t["name"] for t in tools}
         content = last["content"]
@@ -145,9 +166,14 @@ class FakeLLM:
             return LLMResult(text=text, assistant_content=[{"type": "text", "text": text}])
 
         said = content if isinstance(content, str) else ""
+        if said.startswith("[") and "\n\n" in said:  # platform note for the model
+            said = said.split("\n\n", 1)[1]
         lowered = said.lower()
         n = len(messages)
-        if re.search(r"\b(bye|goodbye|that's all)\b", lowered) and "end_call" in tool_names:
+        if (
+            re.search(r"\b(bye|goodbye|that's all)\b|مع السلامة", lowered)
+            and "end_call" in tool_names
+        ):
             return self._tool(n, "Thanks for calling. Goodbye!", "end_call", {"reason": "done"})
         if (
             re.search(r"\b(human|person|representative)\b", lowered)
@@ -159,7 +185,10 @@ class FakeLLM:
         custom = sorted(tool_names - {"end_call", "transfer_call"})
         if custom and re.search(r"\b(book|check|look up|schedule)\b", lowered):
             return self._tool(n, "One moment.", custom[0], {"request": said})
-        text = f"I heard: {said}. How else can I help?"
+        if re.search(r"[\u0600-\u06FF]", said):
+            text = f"سمعتك تقول: {said}. كيف أقدر أساعدك؟"
+        else:
+            text = f"I heard: {said}. How else can I help?"
         return LLMResult(text=text, assistant_content=[{"type": "text", "text": text}])
 
     @staticmethod
@@ -188,9 +217,146 @@ class FakeLLM:
         }
 
 
+def _to_chat_messages(system: str, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Convert our stored (Messages-API-shaped) history to the chat-completions shape."""
+    out: list[dict[str, Any]] = [{"role": "system", "content": system}]
+    for m in messages:
+        content = m["content"]
+        if isinstance(content, str):
+            out.append({"role": m["role"], "content": content})
+            continue
+        if m["role"] == "assistant":
+            text = " ".join(b["text"] for b in content if b.get("type") == "text")
+            calls = [
+                {
+                    "id": b["id"],
+                    "type": "function",
+                    "function": {"name": b["name"], "arguments": json.dumps(b.get("input", {}))},
+                }
+                for b in content
+                if b.get("type") == "tool_use"
+            ]
+            msg: dict[str, Any] = {"role": "assistant", "content": text or None}
+            if calls:
+                msg["tool_calls"] = calls
+            out.append(msg)
+        else:
+            for b in content:
+                if b.get("type") == "tool_result":
+                    out.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": b["tool_use_id"],
+                            "content": str(b.get("content", "")),
+                        }
+                    )
+                elif b.get("type") == "text":
+                    out.append({"role": "user", "content": b["text"]})
+    return out
+
+
+class OpenAICompatibleLLM:
+    """A self-hosted model behind an OpenAI-compatible chat API (vLLM, TGI, etc.).
+
+    For sovereign deployments that must keep every token in-country, e.g. an
+    Arabic-capable open-weights model served on local GPUs.
+    """
+
+    def __init__(self, base_url: str, api_key: str, http: httpx.AsyncClient | None = None):
+        self.base = base_url.rstrip("/")
+        self.key = api_key
+        self.http = http or httpx.AsyncClient(timeout=60)
+
+    async def _chat(self, body: dict[str, Any]) -> dict[str, Any]:
+        headers = {"Authorization": f"Bearer {self.key}"} if self.key else {}
+        resp = await self.http.post(f"{self.base}/chat/completions", json=body, headers=headers)
+        resp.raise_for_status()
+        return resp.json()  # type: ignore[no-any-return]
+
+    async def respond(
+        self,
+        *,
+        system: str,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+        model: str,
+        effort: str,
+        on_text: TextSink | None = None,
+    ) -> LLMResult:
+        body: dict[str, Any] = {
+            "model": model,
+            "messages": _to_chat_messages(system, messages),
+            "max_tokens": 1024,
+        }
+        if tools:
+            body["tools"] = [
+                {
+                    "type": "function",
+                    "function": {
+                        "name": t["name"],
+                        "description": t.get("description", ""),
+                        "parameters": t["input_schema"],
+                    },
+                }
+                for t in tools
+            ]
+        choice = (await self._chat(body))["choices"][0]["message"]
+        text = (choice.get("content") or "").strip()
+        calls = []
+        for tc in choice.get("tool_calls") or []:
+            try:
+                args = json.loads(tc["function"].get("arguments") or "{}")
+            except json.JSONDecodeError:
+                args = {}
+            calls.append(
+                ToolCall(
+                    id=tc["id"],
+                    name=tc["function"]["name"],
+                    input=args if isinstance(args, dict) else {},
+                )
+            )
+        content: list[dict[str, Any]] = [{"type": "text", "text": text}] if text else []
+        content += [
+            {"type": "tool_use", "id": c.id, "name": c.name, "input": c.input} for c in calls
+        ]
+        if on_text and text:
+            await on_text(text)
+        return LLMResult(
+            text=text,
+            tool_calls=calls,
+            assistant_content=content,
+            stop_reason="tool_use" if calls else "end_turn",
+        )
+
+    async def extract(
+        self, *, system: str, prompt: str, schema: dict[str, Any], model: str
+    ) -> dict[str, Any]:
+        body = {
+            "model": model,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": system + " Reply with one JSON object matching "
+                    f"this JSON Schema and nothing else: {json.dumps(schema)}",
+                },
+                {"role": "user", "content": prompt},
+            ],
+            "response_format": {"type": "json_object"},
+            "max_tokens": 1024,
+        }
+        text = (await self._chat(body))["choices"][0]["message"].get("content") or ""
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError:
+            return {}
+        return data if isinstance(data, dict) else {}
+
+
 def build_llm(settings: Settings) -> LLM:
     if settings.llm_provider == "fake":
         return FakeLLM()
     if settings.llm_provider == "anthropic":
         return AnthropicLLM()
+    if settings.llm_provider == "openai_compatible":
+        return OpenAICompatibleLLM(settings.llm_base_url, settings.llm_api_key)
     raise ValueError(f"unknown llm_provider {settings.llm_provider!r}")

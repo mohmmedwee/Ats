@@ -1,0 +1,25 @@
+# Platform + PostgreSQL. Speech and model providers are configured in .env:
+# managed (Anthropic + Azure Speech) or self-hosted (see docs/deployment.md).
+services:
+  app:
+    build: .
+    env_file: .env
+    environment:
+      CALLCRAFT_DATABASE_URL: postgresql+asyncpg://callcraft:callcraft@db:5432/callcraft
+    ports: ["8080:8080"]
+    depends_on:
+      db: { condition: service_healthy }
+    restart: unless-stopped
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: callcraft
+      POSTGRES_PASSWORD: callcraft
+      POSTGRES_DB: callcraft
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U callcraft"]
+      interval: 5s
+      retries: 10
+volumes:
+  pgdata:

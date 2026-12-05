@@ -14,6 +14,7 @@ from callcraft.engine import BUILTIN_TOOLS
 E164 = re.compile(r"^\+[1-9]\d{6,14}$")
 TOOL_NAME = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 EFFORTS = {"", "low", "medium", "high", "xhigh", "max"}
+LANG = re.compile(r"^[a-z]{2}(-[A-Z]{2})?$")
 
 
 class ToolDef(BaseModel):
@@ -43,7 +44,14 @@ class AgentIn(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     company_name: str = Field(default="", max_length=200)
     language: str = "en-US"
-    voice: str = ""
+    secondary_language: str | None = Field(
+        default=None, description="Second language the agent switches to, e.g. en-US"
+    )
+    voice: str = Field(default="", description="Carrier voice for turn-based phone calls")
+    live_voice: str = Field(default="", description="Speech voice for live mode")
+    secondary_live_voice: str = ""
+    voice_mode: str = Field(default="auto", pattern="^(auto|live|turn)$")
+    report_language: str = Field(default="en", pattern="^(en|ar)$")
     greeting: str = Field(min_length=1, max_length=1000)
     instructions: str = Field(min_length=1, max_length=20_000)
     knowledge: str = Field(default="", max_length=200_000)
@@ -65,6 +73,13 @@ class AgentIn(BaseModel):
     def _e164(cls, v: str | None) -> str | None:
         if v and not E164.match(v):
             raise ValueError("transfer_number must be E.164, e.g. +14155550100")
+        return v or None
+
+    @field_validator("language", "secondary_language")
+    @classmethod
+    def _lang(cls, v: str | None) -> str | None:
+        if v and not LANG.match(v):
+            raise ValueError("use a locale like ar-SA or en-US")
         return v or None
 
     @field_validator("effort")

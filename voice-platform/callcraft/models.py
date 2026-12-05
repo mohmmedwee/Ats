@@ -25,6 +25,9 @@ class Organization(Base):
     id: Mapped[str] = mapped_column(String(40), primary_key=True, default=_id("org"))
     name: Mapped[str] = mapped_column(String(200))
     plan: Mapped[str] = mapped_column(String(32), default="starter")
+    # Data governance: 0 keeps transcripts forever.
+    retention_days: Mapped[int] = mapped_column(Integer, default=0)
+    redact_pii: Mapped[bool] = mapped_column(default=False)
     # Secret used to sign webhooks we send to the customer.
     webhook_secret: Mapped[str] = mapped_column(String(80))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -48,7 +51,14 @@ class Agent(Base):
     name: Mapped[str] = mapped_column(String(200))
     company_name: Mapped[str] = mapped_column(String(200), default="")
     language: Mapped[str] = mapped_column(String(16), default="en-US")
-    voice: Mapped[str] = mapped_column(String(64), default="")
+    # Bilingual agents switch to this language when the caller does.
+    secondary_language: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    voice: Mapped[str] = mapped_column(String(64), default="")  # carrier voice (turn mode)
+    live_voice: Mapped[str] = mapped_column(String(64), default="")  # TTS voice (live mode)
+    secondary_live_voice: Mapped[str] = mapped_column(String(64), default="")
+    # auto: live streaming when a speech provider is configured, else turn-based
+    voice_mode: Mapped[str] = mapped_column(String(8), default="auto")
+    report_language: Mapped[str] = mapped_column(String(8), default="en")
     greeting: Mapped[str] = mapped_column(Text)
     instructions: Mapped[str] = mapped_column(Text)
     knowledge: Mapped[str] = mapped_column(Text, default="")
@@ -121,3 +131,30 @@ class Turn(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     call: Mapped[Call] = relationship(back_populates="turns")
+
+
+class AuditEvent(Base):
+    """Who changed what. Append-only."""
+
+    __tablename__ = "audit_events"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
+    actor: Mapped[str] = mapped_column(String(64))  # api key id, "admin", or "system"
+    action: Mapped[str] = mapped_column(String(64))
+    target: Mapped[str] = mapped_column(String(64), default="")
+    detail: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Lead(Base):
+    """Sign-up / contact requests from the public website."""
+
+    __tablename__ = "leads"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(200))
+    email: Mapped[str] = mapped_column(String(200))
+    company: Mapped[str] = mapped_column(String(200), default="")
+    phone: Mapped[str] = mapped_column(String(40), default="")
+    message: Mapped[str] = mapped_column(Text, default="")
+    locale: Mapped[str] = mapped_column(String(8), default="en")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

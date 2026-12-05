@@ -1,12 +1,13 @@
 # Callcraft — company plan
 
-*Working name. Draft v0.1, December 2026. Market figures and vendor prices below are
+*Working name. Draft v0.2, December 2026. Market figures and vendor prices below are
 assumptions to verify before they go in front of investors; they are labelled as such.*
 
 ## 1. One line
 
-AI phone agents that small and mid-sized service businesses can set up in an afternoon,
-trust on every call, and plug into the systems they already use.
+Arabic-first AI voice agents, for phone and web, that speak the way customers in the Gulf
+and wider Arab world actually talk, and that can run entirely inside the customer's own
+country or data centre.
 
 ## 2. The problem
 
@@ -46,7 +47,30 @@ Trust is the product. Built into the platform rather than left to configuration:
   calling hours.
 - Caller speech can never rewrite the agent's rules.
 
-## 4. Who we sell to first
+## 4. Market focus: Arabic-first, GCC first
+
+Most voice-AI platforms are built English-first; Arabic support is usually formal Modern
+Standard Arabic with a single voice. Callers in Riyadh, Dubai or Cairo speak dialect, switch
+to English mid-sentence, and expect local courtesy. Large buyers in the region (government,
+banks, healthcare, telecoms) also increasingly require data to stay in-country.
+
+Our wedge is the combination: dialect-native agents (Saudi, Gulf, Egyptian, Levantine,
+Moroccan), live interruptible conversation, and a deployment that can be fully sovereign.
+
+**Beachhead: Saudi Arabia, then the UAE and the rest of the GCC.**
+
+| Segment | Why first | First use case |
+|---|---|---|
+| Private clinics and hospital groups | High call volume, clear booking outcome | Appointments, reminders, after-hours |
+| Real estate developers and brokers | Lead volume, bilingual callers | Lead qualification, viewings |
+| Banks and fintechs | Large contact centres, residency requirements | FAQs, application status, routing (on-prem) |
+| Government entities and service centres | Scale, Arabic-first mandate | Service information, appointment booking |
+| Retail and delivery | Repetitive status calls | Order status, delivery windows |
+
+Go-to-market adds regional system integrators and telecom operators as channels, since
+they own enterprise relationships and can host sovereign deployments.
+
+## 4b. Secondary market (original plan)
 
 **Beachhead: appointment-driven local services in the US**, starting with dental and
 medical-adjacent clinics (non-clinical scheduling only), then home services (HVAC,
@@ -107,6 +131,12 @@ Vapi, Retell AI, Bland AI) and growing at the no-code layer (e.g. Synthflow), wi
 vertical players in dental and home services, plus legacy answering services and contact
 centre vendors adding AI.
 
+In the GCC, expect competition from national AI champions building Arabic models and
+voice products (for example HUMAIN in Saudi Arabia), from telecom operators, and from
+contact-centre vendors localising their products. We have not verified their current
+voice-agent offerings; research them before positioning against them. Partnering (for
+example, running on a national Arabic model in sovereign deployments) may beat competing.
+
 Where we intend to win:
 
 1. **Vertical templates that work on day one**, with the integrations a dental office or
@@ -130,6 +160,8 @@ Where we intend to win:
 
 | Area | Position |
 |---|---|
+| Saudi data protection (PDPL) and sector rules | Personal data in call recordings and transcripts falls under the PDPL; government and regulated-sector buyers add their own cloud and residency controls. The on-premises and in-region deployments, redaction and retention exist for this. Get Saudi counsel to confirm obligations per sector before launch. |
+| Telecom rules in the GCC | Outbound and automated calling rules differ by country and carrier; launch inbound first and confirm outbound rules with local counsel and carrier partners. |
 | Outbound AI calls (US TCPA) | The FCC has ruled AI-generated voices count as "artificial" voices, so prior express consent is required. We require consent attestation per call, enforce calling hours, and will add DNC scrubbing and an opt-out registry before scaling outbound. |
 | Call recording | Several US states require all-party consent. Recording is off by default and always announced when on. |
 | AI disclosure | Always disclosed in the greeting and on request; a growing number of jurisdictions require it. |
@@ -152,8 +184,8 @@ First 18 months, in order:
 
 | When | Milestone |
 |---|---|
-| Month 0–2 | Platform MVP (this repo) in production; 5 design partners live on inbound |
-| Month 3–4 | Streaming channel with barge-in; calendar integrations; 20 paying clinics |
+| Month 0–2 | Platform (this repo) in production with live Arabic voice; 5 Saudi design partners live on inbound |
+| Month 3–4 | Latency and dialect quality measured on real calls; calendar integrations; first sovereign pilot with an enterprise or government entity |
 | Month 5–6 | Stripe billing, self-serve signup, templates; outbound reminders with DNC scrubbing |
 | Month 7–12 | Home-services vertical; SOC 2 Type I; HIPAA-ready tier; $50k MRR target |
 
