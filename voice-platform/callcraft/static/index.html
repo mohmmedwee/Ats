@@ -94,7 +94,7 @@
   <section id="agents" class="hidden">
     <div class="panel">
       <div style="display:flex;align-items:center">
-        <h2 style="flex:1">Agents</h2><button class="btn" id="newAgent">New agent</button>
+        <h2 style="flex:1">Agents</h2><select id="fromTemplate" style="width:auto;margin-inline-end:8px"><option value="">Start from a template…</option></select><button class="btn" id="newAgent">New agent</button>
       </div>
       <table><thead><tr><th>Name</th><th>Company</th><th>Language</th><th>Tools</th><th>Updated</th></tr></thead>
         <tbody id="agentRows"></tbody></table>
@@ -265,6 +265,7 @@ async function login() {
     $("nav").classList.remove("hidden");
     $("logout").classList.remove("hidden");
     show("agents");
+    openTemplateFromUrl();
   } catch (e) {
     $("loginErr").textContent = KEY ? "That key was not accepted." : "";
   }
@@ -302,12 +303,13 @@ const LANGS = [["ar-SA", "العربية — السعودية"], ["ar-AE", "ال
   ["en-US", "English (US)"], ["en-GB", "English (UK)"], ["fr-FR", "Français"], ["ur-PK", "اردو"]];
 $("f_language").replaceChildren(...LANGS.map(([v, n]) => el("option", { value: v }, n)));
 $("f_secondary_language").replaceChildren(el("option", { value: "" }, "—"), ...LANGS.map(([v, n]) => el("option", { value: v }, n)));
-function edit(a) {
+function edit(a, preset = null) {
   current = a;
   $("editorTitle").textContent = a ? `${tr("Edit")} ${a.name}` : tr("New agent");
-  for (const f of FIELDS) $("f_" + f).value = String(a ? (a[f] ?? "") : ({ language: "ar-SA", secondary_language: "en-US", max_call_seconds: 600, record_calls: "false", voice_mode: "auto", report_language: "en", match_dialect: "true" }[f] ?? ""));
-  $("f_extraction_schema").value = JSON.stringify(a ? a.extraction_schema : {}, null, 2);
-  $("f_tools").value = JSON.stringify(a ? a.tools : [], null, 2);
+  const src = a || preset;
+  for (const f of FIELDS) $("f_" + f).value = String(src && src[f] !== undefined ? (src[f] ?? "") : ({ language: "ar-SA", secondary_language: "en-US", max_call_seconds: 600, record_calls: "false", voice_mode: "auto", report_language: "en", match_dialect: "true" }[f] ?? ""));
+  $("f_extraction_schema").value = JSON.stringify(src?.extraction_schema ?? {}, null, 2);
+  $("f_tools").value = JSON.stringify(src?.tools ?? [], null, 2);
   $("deleteAgent").classList.toggle("hidden", !a);
   $("testAgent").classList.toggle("hidden", !a);
   $("talkAgent").classList.toggle("hidden", !a);
@@ -316,6 +318,24 @@ function edit(a) {
   $("editor").scrollIntoView({ behavior: "smooth" });
 }
 $("newAgent").onclick = () => edit(null);
+let templates = [];
+fetch("/public/templates").then(r => r.json()).then(list => {
+  templates = list;
+  $("fromTemplate").append(...list.map(t => el("option", { value: t.key }, t.title[UI] || t.title.en)));
+}).catch(() => {});
+$("fromTemplate").onchange = (ev) => {
+  const t = templates.find(x => x.key === ev.target.value);
+  ev.target.value = "";
+  if (t) edit(null, { ...t.agent, record_calls: "false", max_call_seconds: 600, voice_mode: "auto", report_language: "en", match_dialect: "true" });
+};
+async function openTemplateFromUrl() {
+  const key = new URLSearchParams(location.search).get("template");
+  if (!key) return;
+  if (!templates.length) templates = await fetch("/public/templates").then(r => r.json());
+  const t = templates.find(x => x.key === key);
+  if (t) edit(null, { ...t.agent, record_calls: "false", max_call_seconds: 600, voice_mode: "auto", report_language: "en", match_dialect: "true" });
+  history.replaceState(null, "", "/app");
+}
 $("cancelEdit").onclick = () => $("editor").classList.add("hidden");
 
 $("saveAgent").onclick = async () => {
@@ -561,7 +581,7 @@ const AR = {
   "Prefix": "البادئة", "Created": "تاريخ الإنشاء", "Action": "الإجراء", "Target": "الهدف", "By": "بواسطة", "Revoke": "إلغاء",
   "revoked": "ملغى", "Saved.": "تم الحفظ.", "(caller interrupted)": "(قاطع المتصل)", "transferred to": "تم التحويل إلى",
   "Call ended. Analysis will appear under Calls.": "انتهت المكالمة. سيظهر التحليل في صفحة المكالمات.",
-  "Usage — last 30 days": "الاستخدام — آخر ٣٠ يوماً", "Billing": "الفوترة",
+  "Usage — last 30 days": "الاستخدام — آخر ٣٠ يوماً", "Start from a template…": "ابدأ من قالب…", "Billing": "الفوترة",
   "Billing and usage — last 30 days": "الفوترة والاستخدام — آخر ٣٠ يوماً", "By product": "حسب الخدمة", "Credit history": "سجل الرصيد",
   "Credit balance": "الرصيد", "List value": "القيمة بسعر القائمة", "characters": "حرف", "minute": "دقيقة", "audio minute": "دقيقة صوت", "Used (30 days)": "المستخدم (٣٠ يوماً)", "Requests": "الطلبات", "Quantity": "الكمية",
   "Credits": "الرصيد", "Added": "أُضيف", "Source": "المصدر", "Remaining": "المتبقي", "Paid (SAR)": "المدفوع (ر.س)", "Expires": "ينتهي",

@@ -81,6 +81,20 @@
   .price { font-size: 34px; font-weight: 800; letter-spacing: -.02em; margin: 6px 0; }
   .price small { font-size: 14px; color: var(--muted); font-weight: 500; }
   .card.hl { border-color: var(--accent); }
+  .case { display: grid; grid-template-columns: .9fr 1.1fr; gap: 16px; }
+  .case h4 { margin: 18px 0 8px; font-size: 14px; color: var(--muted); font-weight: 600; }
+  #caseSummary { margin-bottom: 16px; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 14px; }
+  .kv dt { color: var(--muted); } .kv dd { margin: 0; }
+  .chat { background: var(--bg2); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; display: flex; flex-direction: column; }
+  .chatnote { font-size: 12px; color: var(--muted); margin-bottom: 12px; }
+  .msg { max-width: 82%; padding: 10px 14px; border-radius: 16px; margin: 4px 0; font-size: 15px; line-height: 1.6; }
+  .msg.agent { background: #1f2a27; align-self: flex-start; border-start-start-radius: 4px; }
+  .msg.caller { background: #2b2519; align-self: flex-end; border-start-end-radius: 4px; }
+  .msg.tool { align-self: center; font: 12px ui-monospace, Menlo, monospace; color: var(--muted); background: none; border: 1px dashed var(--line); }
+  .msg .who { display: block; font-size: 11px; color: var(--muted); margin-bottom: 2px; }
+  .msg .badge { margin: 6px 0 0; }
+  #caseChat { display: flex; flex-direction: column; }
   #plans .price { font-size: 26px; white-space: nowrap; }
   details { border-bottom: 1px solid var(--line); padding: 16px 0; } summary { cursor: pointer; font-weight: 600; }
   details p { color: var(--muted); margin: 10px 0 0; }
@@ -116,7 +130,7 @@
   table.rates td, table.rates th { padding: 11px 10px; border-bottom: 1px solid var(--line); text-align: start; }
   table.rates th { color: var(--muted); font-weight: 600; } table.rates td.num { font-variant-numeric: tabular-nums; }
   @media (max-width: 860px) {
-    .hero, .split, .grid, .steps, form, .pg { grid-template-columns: 1fr !important; }
+    .hero, .split, .grid, .steps, form, .pg, .case { grid-template-columns: 1fr !important; }
     nav.top .links { display: none; }
   }
 </style>
@@ -127,6 +141,7 @@
   <div class="links">
     <a href="#try" data-t="nav_try">Try it</a>
     <a href="#product" data-t="nav_product">Product</a>
+    <a href="#cases" data-t="nav_cases">Cases</a>
     <a href="#arabic" data-t="nav_arabic">Arabic</a>
     <a href="#enterprise" data-t="nav_enterprise">Enterprise</a>
     <a href="#developers" data-t="nav_dev">Developers</a>
@@ -222,16 +237,23 @@
   </div>
 </div></section>
 
-<section id="usecases"><div class="wrap">
+<section id="cases"><div class="wrap">
   <h2 data-t="uc_h">Where teams use it</h2>
-  <p class="sub" data-t="uc_sub">Anywhere the phone rings more than people can answer.</p>
-  <div class="grid">
-    <div class="card"><h3 data-t="u1_h">Clinics and hospitals</h3><p data-t="u1_p">Appointments, reminders, rescheduling, after-hours triage to staff.</p></div>
-    <div class="card"><h3 data-t="u2_h">Real estate</h3><p data-t="u2_p">Qualify buyers and tenants, book viewings, answer listing questions.</p></div>
-    <div class="card"><h3 data-t="u3_h">Banking and fintech</h3><p data-t="u3_p">Card and account FAQs, application status, routing to the right team.</p></div>
-    <div class="card"><h3 data-t="u4_h">Government services</h3><p data-t="u4_p">Service information, document requirements, appointment booking at scale.</p></div>
-    <div class="card"><h3 data-t="u5_h">Retail and delivery</h3><p data-t="u5_p">Order status, returns, delivery windows, in the customer's own dialect.</p></div>
-    <div class="card"><h3 data-t="u6_h">Hospitality</h3><p data-t="u6_p">Reservations, availability, guest requests, day and night.</p></div>
+  <p class="sub" data-t="uc_sub2">Six ready-made agents, one per industry and dialect. Start from one and replace the knowledge with your own.</p>
+  <div class="tabs" id="caseTabs"></div>
+  <div class="case">
+    <div class="card">
+      <h3 id="caseTitle"></h3>
+      <p id="caseSummary"></p>
+      <div class="kv" id="caseMeta"></div>
+      <h4 data-t="case_outcome">What the platform records after the call</h4>
+      <div class="kv" id="caseOutcome"></div>
+      <div class="row"><a class="btn primary" id="caseUse" href="/app" data-t="case_use">Use this template</a></div>
+    </div>
+    <div class="chat">
+      <div class="chatnote" data-t="case_note">Example conversation, scripted to show how the agent behaves. Dialect labels are computed live by our detector.</div>
+      <div id="caseChat"></div>
+    </div>
   </div>
 </div></section>
 
@@ -315,7 +337,11 @@ import { LiveCall, MicRecorder, pcmToWav } from "/static/live.js";
 const T = {
   en: {
     nav_product: "Product", nav_arabic: "Arabic", nav_enterprise: "Enterprise", nav_pricing: "Pricing", nav_contact: "Contact",
-    nav_try: "Try it", nav_dev: "Developers", cta_try: "Try the speech APIs",
+    nav_try: "Try it", nav_dev: "Developers", nav_cases: "Cases",
+    uc_sub2: "Six ready-made agents, one per industry and dialect. Start from one and replace the knowledge with your own.",
+    case_outcome: "What the platform records after the call", case_use: "Use this template",
+    case_note: "Example conversation, scripted to show how the agent behaves. Dialect labels are computed live by our detector.",
+    caller_lbl: "Caller", case_lang: "Speaks", case_also: "Also", case_name: "Agent", heard: "Heard", cta_try: "Try the speech APIs",
     try_h: "Try it now. No account needed.", try_sub: "Speak in any Arabic dialect or in English and watch it transcribed live, hear our voices, or talk to an agent.",
     tab_stt: "Speech to text", tab_tts: "Text to speech", tab_agent: "Voice agent",
     mode_rt: "Realtime", mode_batch: "Record, then transcribe", lang_auto: "Detect automatically",
@@ -389,7 +415,11 @@ const T = {
   },
   ar: {
     nav_product: "المنتج", nav_arabic: "العربية", nav_enterprise: "للمؤسسات", nav_pricing: "الأسعار", nav_contact: "تواصل معنا",
-    nav_try: "جرّب", nav_dev: "للمطورين", cta_try: "جرّب واجهات الصوت",
+    nav_try: "جرّب", nav_dev: "للمطورين", nav_cases: "حالات الاستخدام",
+    uc_sub2: "ستة وكلاء جاهزين، لكل قطاع ولهجة. ابدأ بواحد واستبدل المعلومات بمعلومات جهتك.",
+    case_outcome: "ما تسجله المنصة بعد المكالمة", case_use: "استخدم هذا القالب",
+    case_note: "محادثة توضيحية مكتوبة لتبيّن سلوك الوكيل. تسميات اللهجة يحسبها كاشف اللهجات لدينا مباشرة.",
+    caller_lbl: "المتصل", case_lang: "يتكلم", case_also: "وأيضاً", case_name: "الوكيل", heard: "اللهجة المسموعة", cta_try: "جرّب واجهات الصوت",
     try_h: "جرّبه الآن، بدون حساب.", try_sub: "تكلّم بأي لهجة عربية أو بالإنجليزية وشاهد كلامك يتحول لنص مباشرة، أو استمع لأصواتنا، أو تحدث مع وكيل.",
     tab_stt: "تحويل الكلام إلى نص", tab_tts: "تحويل النص إلى كلام", tab_agent: "الوكيل الصوتي",
     mode_rt: "مباشر", mode_batch: "سجّل ثم حوّل", lang_auto: "اكتشاف تلقائي",
@@ -480,6 +510,7 @@ function render() {
   renderPlans();
   renderLangOptions();
   renderCode();
+  renderCases();
   if (!rec) $("recBtn").textContent = t("rec_start");
   setOrb(call?.active ? "live" : "idle");
 }
@@ -629,6 +660,47 @@ $("ttsBtn").onclick = async () => {
   $("ttsAudio").play().catch(() => {});
   $("ttsStatus").textContent = "";
 };
+
+// --- cases ---
+let cases = [], caseKey = null;
+const LANG_NAMES = Object.fromEntries(LOCALES);
+function renderCases() {
+  if (!cases.length) return;
+  const ar = L === "ar";
+  $("caseTabs").replaceChildren(...cases.map((c) => {
+    const b = el("button", { textContent: c.title[L], className: c.key === caseKey ? "on" : "" });
+    b.onclick = () => { caseKey = c.key; renderCases(); };
+    return b;
+  }));
+  const c = cases.find((x) => x.key === caseKey) || cases[0];
+  caseKey = c.key;
+  $("caseTitle").textContent = c.title[L];
+  $("caseSummary").textContent = c.summary[L];
+  const lang = (code) => (code.startsWith("en") ? "English" : `العربية — ${LANG_NAMES[code] ?? code}`);
+  const kv = (pairs) => pairs.flatMap(([k, v]) => [el("dt", { textContent: k }), el("dd", {}, el("bdi", { textContent: String(v) }))]);
+  const FIELD_AR = { outcome: "النتيجة", patient_name: "اسم المريض", service: "الخدمة", appointment_time: "الموعد", intent: "الغرض",
+    area: "المنطقة", bedrooms: "غرف النوم", viewing_time: "موعد المعاينة", topic: "الموضوع", needs_human: "يحتاج موظفاً",
+    visit_day: "يوم الزيارة", order_number: "رقم الطلب", request: "الطلب", guests: "عدد الضيوف", reservation_time: "وقت الحجز",
+    special_request: "طلب خاص", budget: "الميزانية", mobile: "الجوال" };
+  const field = (k) => (ar ? FIELD_AR[k] : null) ?? (k[0].toUpperCase() + k.slice(1).replaceAll("_", " "));
+  $("caseMeta").replaceChildren(...kv([[t("case_name"), `${c.agent.name} · ${c.agent.company_name}`], [t("case_lang"), lang(c.agent.language)],
+    ...(c.agent.secondary_language ? [[t("case_also"), lang(c.agent.secondary_language)]] : [])]));
+  $("caseOutcome").replaceChildren(...kv(Object.entries(c.sample_outcome).map(([k, v]) => [field(k), v])));
+  $("caseUse").href = `/app?template=${c.key}`;
+  $("caseChat").replaceChildren(...c.sample.map((m) => {
+    const who = m.role === "agent" ? c.agent.name : m.role === "caller" ? t("caller_lbl") : "tool";
+    const node = el("div", { className: `msg ${m.role}`, dir: m.role === "tool" ? "ltr" : "auto" });
+    if (m.role !== "tool") node.append(el("span", { className: "who", textContent: who }));
+    node.append(m.text);
+    const d = m.dialect;
+    if (d && d.dialect !== "unknown" && d.confidence >= 0.5) {
+      const name = DIALECT_NAMES[d.dialect]?.[ar ? 1 : 0] ?? d.label;
+      node.append(el("div", {}, el("span", { className: "badge", textContent: `${t("heard")}: ${name}` })));
+    }
+    return node;
+  }));
+}
+fetch("/public/templates").then((r) => r.json()).then((list) => { cases = list; renderCases(); }).catch(() => {});
 
 // --- developers ---
 const CODE = {

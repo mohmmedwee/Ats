@@ -10,13 +10,14 @@ from fastapi.responses import Response
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from callcraft import audio, billing
+from callcraft import audio, billing, dialects
 from callcraft.db import get_session
 from callcraft.models import Agent, Lead
 from callcraft.routers import speech
 from callcraft.routers.live import LiveTicket, open_web_call
 from callcraft.runtime import Runtime, get_runtime
-from callcraft.speech import voice_catalog
+from callcraft.speech import ARABIC, voice_catalog
+from callcraft.templates import TEMPLATES
 
 router = APIRouter(prefix="/public")
 
@@ -170,3 +171,20 @@ async def playground_realtime(
     _consent(consent)
     _playground(request, rt)
     return speech.realtime_ticket(rt, "public", speech.parse_languages(language))
+
+
+# --- Use-case templates ----------------------------------------------------------------
+
+
+@router.get("/templates")
+async def list_templates() -> list[dict[str, object]]:
+    """Ready-made agents with a scripted example conversation each. Caller lines carry
+    the dialect our detector finds in them, computed live."""
+    out = []
+    for tpl in TEMPLATES.values():
+        d = tpl.public()
+        for line in d["sample"]:
+            if line["role"] == "caller" and ARABIC.search(line["text"]):
+                line["dialect"] = dialects.detect(line["text"]).as_dict()
+        out.append(d)
+    return out

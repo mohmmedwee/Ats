@@ -48,6 +48,7 @@ from callcraft.schemas import (
     SessionMessageIn,
     SessionReply,
 )
+from callcraft.templates import TEMPLATES
 
 router = APIRouter(prefix="/v1")
 
@@ -241,6 +242,40 @@ async def create_agent(
     await session.flush()
     await privacy.audit(
         session, org.id, _actor(request), "agent.created", agent.id, {"name": agent.name}
+    )
+    await session.commit()
+    return agent
+
+
+class FromTemplateIn(BaseModel):
+    template: str
+    company_name: str | None = Field(default=None, max_length=200)
+    name: str | None = Field(default=None, max_length=200)
+
+
+@router.post("/agents/from-template", response_model=AgentOut, status_code=201)
+async def create_agent_from_template(
+    body: FromTemplateIn,
+    request: Request,
+    org: Organization = Depends(current_org),
+    session: AsyncSession = Depends(get_session),
+) -> Agent:
+    """Create an agent from a use-case template (see GET /public/templates), then edit
+    its knowledge to match the business."""
+    tpl = TEMPLATES.get(body.template)
+    if tpl is None:
+        raise HTTPException(422, f"template must be one of {sorted(TEMPLATES)}")
+    fields = {**tpl.agent, **body.model_dump(exclude_none=True, exclude={"template"})}
+    agent = Agent(organization_id=org.id, **AgentIn(**fields).to_row())
+    session.add(agent)
+    await session.flush()
+    await privacy.audit(
+        session,
+        org.id,
+        _actor(request),
+        "agent.created",
+        agent.id,
+        {"name": agent.name, "template": tpl.key},
     )
     await session.commit()
     return agent
