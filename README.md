@@ -8,6 +8,12 @@ employer.
 The full specification is [`job-agent-plan.md`](job-agent-plan.md). Development
 follows its phases in order.
 
+## Also in this repository
+
+[`voice-platform/`](voice-platform/README.md) is a separate product: a multi-tenant AI
+voice agent platform (phone agents on Claude and Twilio), with its own dependencies,
+tests, and [company plan](voice-platform/docs/company-plan.md).
+
 ## Status
 
 **Phases 0 through 3 are complete.** What runs today:

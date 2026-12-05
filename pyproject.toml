@@ -1,5 +1,6 @@
 [tool.uv.workspace]
 members = ["apps/api", "apps/worker", "packages/*"]
+exclude = ["voice-platform"]
 
 [tool.uv.sources]
 job-agent-domain = { workspace = true }

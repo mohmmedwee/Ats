@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Callcraft — Voice Agents</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #fff; --ink: #14161a; --muted: #616875; --line: #e3e6ea;
+    --accent: #3b5bdb; --accent-ink: #fff; --ok: #2b8a3e; --warn: #c92a2a; --chip: #eef1f6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #111317; --panel: #1a1d23; --ink: #e8eaed; --muted: #9aa1ad; --line: #2b2f37;
+            --accent: #748ffc; --accent-ink: #0b0d10; --chip: #242830; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 system-ui, -apple-system, Segoe UI, sans-serif;
+         background: var(--bg); color: var(--ink); }
+  header { display: flex; align-items: center; gap: 24px; padding: 12px 24px;
+           border-bottom: 1px solid var(--line); background: var(--panel); }
+  header b { font-size: 16px; letter-spacing: -.01em; }
+  nav button { background: none; border: 0; color: var(--muted); padding: 6px 10px;
+               border-radius: 6px; cursor: pointer; font: inherit; }
+  nav button.on { color: var(--ink); background: var(--chip); }
+  main { max-width: 1100px; margin: 24px auto; padding: 0 24px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+           padding: 20px; margin-bottom: 16px; }
+  h2 { margin: 0 0 12px; font-size: 18px; } h3 { margin: 0 0 8px; font-size: 15px; }
+  label { display: block; font-weight: 600; margin: 12px 0 4px; }
+  label small { font-weight: 400; color: var(--muted); }
+  input, textarea, select { width: 100%; padding: 8px 10px; border: 1px solid var(--line);
+         border-radius: 6px; background: var(--bg); color: var(--ink); font: inherit; }
+  textarea { min-height: 80px; resize: vertical; }
+  textarea.code { font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+  .btn { background: var(--accent); color: var(--accent-ink); border: 0; padding: 8px 14px;
+         border-radius: 6px; cursor: pointer; font: inherit; font-weight: 600; }
+  .btn.ghost { background: var(--chip); color: var(--ink); }
+  .btn.danger { background: var(--warn); color: #fff; }
+  .actions { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  tr.click { cursor: pointer; } tr.click:hover { background: var(--chip); }
+  .chip { display: inline-block; padding: 1px 8px; border-radius: 99px; background: var(--chip);
+          font-size: 12px; color: var(--muted); }
+  .muted { color: var(--muted); }
+  .chat { height: 360px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px;
+          padding: 12px; background: var(--bg); }
+  .msg { margin: 6px 0; max-width: 80%; padding: 8px 12px; border-radius: 10px; }
+  .msg.agent { background: var(--chip); }
+  .msg.caller { background: var(--accent); color: var(--accent-ink); margin-left: auto; }
+  .msg.tool { font-family: ui-monospace, Menlo, monospace; font-size: 12px; color: var(--muted);
+              background: none; border: 1px dashed var(--line); }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .stat { border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+  .stat .v { font-size: 22px; font-weight: 700; }
+  .err { color: var(--warn); white-space: pre-wrap; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <b>Callcraft</b>
+  <nav id="nav" class="hidden">
+    <button data-tab="agents" class="on">Agents</button>
+    <button data-tab="calls">Calls</button>
+    <button data-tab="numbers">Numbers</button>
+    <button data-tab="usage">Usage</button>
+  </nav>
+  <span style="flex:1"></span>
+  <span id="org" class="muted"></span>
+  <button id="logout" class="btn ghost hidden">Sign out</button>
+</header>
+
+<main>
+  <section id="login" class="panel">
+    <h2>Sign in</h2>
+    <p class="muted">Paste your organization API key (starts with <code>cc_live_</code>).
+      It is kept in this browser only.</p>
+    <input id="key" type="password" placeholder="cc_live_…" autocomplete="off">
+    <div class="actions"><button class="btn" id="loginBtn">Continue</button></div>
+    <p id="loginErr" class="err"></p>
+  </section>
+
+  <section id="agents" class="hidden">
+    <div class="panel">
+      <div style="display:flex;align-items:center">
+        <h2 style="flex:1">Agents</h2><button class="btn" id="newAgent">New agent</button>
+      </div>
+      <table><thead><tr><th>Name</th><th>Company</th><th>Language</th><th>Tools</th><th>Updated</th></tr></thead>
+        <tbody id="agentRows"></tbody></table>
+    </div>
+
+    <div id="editor" class="panel hidden">
+      <h2 id="editorTitle">New agent</h2>
+      <div class="row">
+        <div><label>Agent name</label><input id="f_name" placeholder="Ava"></div>
+        <div><label>Company</label><input id="f_company_name" placeholder="Bright Smile Dental"></div>
+      </div>
+      <label>Greeting <small>— the first thing callers hear. The platform adds an AI disclosure if yours lacks one.</small></label>
+      <input id="f_greeting" placeholder="Thanks for calling Bright Smile Dental. How can I help?">
+      <label>Instructions <small>— role, goals, tone, what to collect, when to transfer</small></label>
+      <textarea id="f_instructions" style="min-height:140px"></textarea>
+      <label>Knowledge <small>— hours, services, prices, policies, FAQs. The agent answers only from this.</small></label>
+      <textarea id="f_knowledge" style="min-height:120px"></textarea>
+      <div class="row">
+        <div><label>Language</label><input id="f_language" value="en-US"></div>
+        <div><label>Voice <small>(Twilio voice name, blank = default)</small></label><input id="f_voice"></div>
+        <div><label>Transfer number <small>(E.164, optional)</small></label><input id="f_transfer_number" placeholder="+14155550100"></div>
+        <div><label>Max call length (seconds)</label><input id="f_max_call_seconds" type="number" value="600"></div>
+        <div><label>Reasoning effort</label>
+          <select id="f_effort"><option value="">Platform default (low)</option><option>low</option><option>medium</option><option>high</option></select></div>
+        <div><label>Record calls</label>
+          <select id="f_record_calls"><option value="false">No</option><option value="true">Yes (callers are told)</option></select></div>
+      </div>
+      <label>Webhook URL <small>— receives <code>call.ended</code> with transcript, summary and extracted fields</small></label>
+      <input id="f_webhook_url" placeholder="https://example.com/hooks/calls">
+      <label>Fields to extract after each call <small>— JSON Schema properties</small></label>
+      <textarea id="f_extraction_schema" class="code">{}</textarea>
+      <label>Tools <small>— JSON list of {name, description, url, input_schema}. We POST signed JSON to url.</small></label>
+      <textarea id="f_tools" class="code">[]</textarea>
+      <p id="editorErr" class="err"></p>
+      <div class="actions">
+        <button class="btn" id="saveAgent">Save</button>
+        <button class="btn ghost" id="testAgent">Test this agent</button>
+        <button class="btn ghost" id="cancelEdit">Close</button>
+        <span style="flex:1"></span>
+        <button class="btn danger" id="deleteAgent">Delete</button>
+      </div>
+    </div>
+
+    <div id="console" class="panel hidden">
+      <div style="display:flex;align-items:center;gap:8px">
+        <h2 style="flex:1">Test console <span class="chip" id="consoleAgent"></span></h2>
+        <label style="margin:0;font-weight:400"><input type="checkbox" id="speak" style="width:auto"> Speak replies</label>
+        <button class="btn ghost" id="endSession">End call</button>
+      </div>
+      <p class="muted">Talk to your agent as a caller would. Uses the same engine and tools as phone calls; not billed.</p>
+      <div class="chat" id="chat"></div>
+      <div class="actions">
+        <input id="say" placeholder="Type what the caller says…" style="flex:1">
+        <button class="btn" id="sendSay">Send</button>
+        <button class="btn ghost" id="mic" title="Speak with your microphone">🎙 Hold to talk</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="calls" class="hidden">
+    <div class="panel">
+      <h2>Calls</h2>
+      <table><thead><tr><th>When</th><th>Direction</th><th>From → To</th><th>Status</th><th>Length</th><th>Sentiment</th><th>Summary</th></tr></thead>
+        <tbody id="callRows"></tbody></table>
+    </div>
+    <div id="callDetail" class="panel hidden"></div>
+  </section>
+
+  <section id="numbers" class="hidden">
+    <div class="panel">
+      <h2>Phone numbers</h2>
+      <p class="muted">Register a Twilio number you own, then set its Voice webhook to
+        <code id="inboundUrl"></code> and its status callback to <code id="statusUrl"></code>.</p>
+      <table><thead><tr><th>Number</th><th>Agent</th></tr></thead><tbody id="numberRows"></tbody></table>
+      <div class="row" style="margin-top:12px">
+        <div><label>Number (E.164)</label><input id="n_e164" placeholder="+14155550123"></div>
+        <div><label>Agent</label><select id="n_agent"></select></div>
+      </div>
+      <p id="numberErr" class="err"></p>
+      <div class="actions"><button class="btn" id="addNumber">Add number</button></div>
+    </div>
+  </section>
+
+  <section id="usage" class="hidden">
+    <div class="panel">
+      <h2>Usage — last 30 days</h2>
+      <div class="stats" id="stats"></div>
+      <h3 style="margin-top:16px">By agent</h3>
+      <table><thead><tr><th>Agent</th><th>Calls</th><th>Minutes</th></tr></thead><tbody id="usageRows"></tbody></table>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => {
+  const n = Object.assign(document.createElement(tag), props);
+  for (const k of kids) n.append(k instanceof Node ? k : document.createTextNode(k ?? ""));
+  return n;
+};
+let KEY = localStorage.getItem("cc_key") || "";
+let agents = [], current = null, session = null;
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    ...opts,
+    headers: { "Authorization": "Bearer " + KEY, "Content-Type": "application/json", ...(opts.headers || {}) },
+  });
+  if (res.status === 204) return null;
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const d = body.detail;
+    throw new Error(Array.isArray(d) ? d.map(e => `${e.loc.slice(1).join(".")}: ${e.msg}`).join("\n") : (d || res.statusText));
+  }
+  return body;
+}
+
+const fmtTime = (s) => s ? new Date(s).toLocaleString() : "";
+const fmtDur = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+const money = (c) => "$" + (c / 100).toFixed(2);
+
+// --- auth & navigation ---
+async function login() {
+  try {
+    const me = await api("/v1/me");
+    $("org").textContent = `${me.name} · ${me.plan.name}`;
+    $("login").classList.add("hidden");
+    $("nav").classList.remove("hidden");
+    $("logout").classList.remove("hidden");
+    show("agents");
+  } catch (e) {
+    $("loginErr").textContent = KEY ? "That key was not accepted." : "";
+  }
+}
+$("loginBtn").onclick = () => { KEY = $("key").value.trim(); localStorage.setItem("cc_key", KEY); login(); };
+$("logout").onclick = () => { localStorage.removeItem("cc_key"); location.reload(); };
+document.querySelectorAll("#nav button").forEach(b => b.onclick = () => show(b.dataset.tab));
+
+function show(tab) {
+  for (const t of ["agents", "calls", "numbers", "usage"]) $(t).classList.toggle("hidden", t !== tab);
+  document.querySelectorAll("#nav button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
+  ({ agents: loadAgents, calls: loadCalls, numbers: loadNumbers, usage: loadUsage })[tab]();
+}
+
+// --- agents ---
+async function loadAgents() {
+  agents = await api("/v1/agents");
+  const rows = $("agentRows"); rows.replaceChildren();
+  if (!agents.length) rows.append(el("tr", {}, el("td", { colSpan: 5, className: "muted" }, "No agents yet. Create your first one.")));
+  for (const a of agents) {
+    const tr = el("tr", { className: "click" },
+      el("td", {}, el("b", {}, a.name)), el("td", {}, a.company_name), el("td", {}, a.language),
+      el("td", {}, String(a.tools.length)), el("td", { className: "muted" }, fmtTime(a.updated_at)));
+    tr.onclick = () => edit(a);
+    rows.append(tr);
+  }
+}
+
+const FIELDS = ["name", "company_name", "greeting", "instructions", "knowledge", "language", "voice",
+                "transfer_number", "max_call_seconds", "effort", "record_calls", "webhook_url"];
+function edit(a) {
+  current = a;
+  $("editorTitle").textContent = a ? `Edit ${a.name}` : "New agent";
+  for (const f of FIELDS) $("f_" + f).value = a ? (a[f] ?? "") : ({ language: "en-US", max_call_seconds: 600, record_calls: "false" }[f] ?? "");
+  $("f_extraction_schema").value = JSON.stringify(a ? a.extraction_schema : {}, null, 2);
+  $("f_tools").value = JSON.stringify(a ? a.tools : [], null, 2);
+  $("deleteAgent").classList.toggle("hidden", !a);
+  $("testAgent").classList.toggle("hidden", !a);
+  $("editorErr").textContent = "";
+  $("editor").classList.remove("hidden");
+  $("editor").scrollIntoView({ behavior: "smooth" });
+}
+$("newAgent").onclick = () => edit(null);
+$("cancelEdit").onclick = () => $("editor").classList.add("hidden");
+
+$("saveAgent").onclick = async () => {
+  try {
+    const body = {};
+    for (const f of FIELDS) body[f] = $("f_" + f).value;
+    body.max_call_seconds = Number(body.max_call_seconds);
+    body.record_calls = body.record_calls === "true";
+    body.transfer_number = body.transfer_number || null;
+    body.webhook_url = body.webhook_url || null;
+    body.extraction_schema = JSON.parse($("f_extraction_schema").value || "{}");
+    body.tools = JSON.parse($("f_tools").value || "[]");
+    current = current
+      ? await api(`/v1/agents/${current.id}`, { method: "PUT", body: JSON.stringify(body) })
+      : await api("/v1/agents", { method: "POST", body: JSON.stringify(body) });
+    edit(current);
+    $("editorErr").textContent = "";
+    loadAgents();
+  } catch (e) { $("editorErr").textContent = e.message; }
+};
+$("deleteAgent").onclick = async () => {
+  if (!current || !confirm(`Delete ${current.name}?`)) return;
+  try { await api(`/v1/agents/${current.id}`, { method: "DELETE" }); $("editor").classList.add("hidden"); loadAgents(); }
+  catch (e) { $("editorErr").textContent = e.message; }
+};
+
+// --- test console ---
+function bubble(role, text) {
+  const chat = $("chat");
+  chat.append(el("div", { className: "msg " + role }, text));
+  chat.scrollTop = chat.scrollHeight;
+  if (role === "agent" && $("speak").checked && "speechSynthesis" in window) {
+    const u = new SpeechSynthesisUtterance(text); u.lang = current?.language || "en-US";
+    speechSynthesis.speak(u);
+  }
+}
+$("testAgent").onclick = async () => {
+  $("console").classList.remove("hidden");
+  $("consoleAgent").textContent = current.name;
+  $("chat").replaceChildren();
+  const r = await api(`/v1/agents/${current.id}/sessions`, { method: "POST" });
+  session = r.call_id; bubble("agent", r.reply);
+  $("console").scrollIntoView({ behavior: "smooth" });
+};
+async function send(text) {
+  if (!session || !text) return;
+  bubble("caller", text);
+  try {
+    const r = await api(`/v1/sessions/${session}/messages`, { method: "POST", body: JSON.stringify({ text }) });
+    bubble("agent", r.reply);
+    if (r.transferred_to) bubble("tool", `→ transferred to ${r.transferred_to}`);
+    if (r.ended) { bubble("tool", "Call ended. Analysis will appear under Calls."); session = null; }
+  } catch (e) { bubble("tool", "Error: " + e.message); }
+}
+$("sendSay").onclick = () => { send($("say").value.trim()); $("say").value = ""; };
+$("say").onkeydown = (e) => { if (e.key === "Enter") $("sendSay").onclick(); };
+$("endSession").onclick = async () => {
+  if (!session) return;
+  await api(`/v1/sessions/${session}/end`, { method: "POST" });
+  bubble("tool", "Call ended. Analysis will appear under Calls."); session = null;
+};
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (SR) {
+  const rec = new SR(); rec.interimResults = false;
+  rec.onresult = (e) => send(e.results[0][0].transcript);
+  $("mic").onmousedown = () => { rec.lang = current?.language || "en-US"; rec.start(); };
+  $("mic").onmouseup = () => rec.stop();
+} else { $("mic").classList.add("hidden"); }
+
+// --- calls ---
+async function loadCalls() {
+  const calls = await api("/v1/calls");
+  const rows = $("callRows"); rows.replaceChildren();
+  if (!calls.length) rows.append(el("tr", {}, el("td", { colSpan: 7, className: "muted" }, "No calls yet.")));
+  for (const c of calls) {
+    const tr = el("tr", { className: "click" },
+      el("td", {}, fmtTime(c.created_at)), el("td", {}, el("span", { className: "chip" }, c.direction)),
+      el("td", {}, c.direction === "web" ? "test console" : `${c.from_number} → ${c.to_number}`),
+      el("td", {}, c.status + (c.end_reason ? ` (${c.end_reason})` : "")),
+      el("td", {}, fmtDur(c.duration_seconds)), el("td", {}, c.sentiment || ""),
+      el("td", { className: "muted" }, c.summary || ""));
+    tr.onclick = () => openCall(c.id);
+    rows.append(tr);
+  }
+}
+async function openCall(id) {
+  const c = await api(`/v1/calls/${id}`);
+  const box = $("callDetail"); box.classList.remove("hidden");
+  const chat = el("div", { className: "chat", style: "height:auto;max-height:480px" });
+  for (const t of c.turns) chat.append(el("div", { className: "msg " + t.role }, t.text));
+  box.replaceChildren(
+    el("h2", {}, `Call ${c.id}`),
+    el("p", { className: "muted" }, `${c.direction} · ${c.status} · ${fmtDur(c.duration_seconds)} · billed ${money(c.billed_cents)}`),
+    el("h3", {}, "Summary"), el("p", {}, c.summary || "Pending…"),
+    el("h3", {}, "Extracted"), el("pre", { className: "chip", style: "display:block;padding:12px;border-radius:8px;white-space:pre-wrap" }, JSON.stringify(c.extracted, null, 2)),
+    el("h3", {}, "Transcript"), chat);
+  box.scrollIntoView({ behavior: "smooth" });
+}
+
+// --- numbers ---
+async function loadNumbers() {
+  $("inboundUrl").textContent = location.origin + "/telephony/twilio/inbound";
+  $("statusUrl").textContent = location.origin + "/telephony/twilio/status";
+  if (!agents.length) agents = await api("/v1/agents");
+  const nums = await api("/v1/phone-numbers");
+  const name = Object.fromEntries(agents.map(a => [a.id, a.name]));
+  const rows = $("numberRows"); rows.replaceChildren();
+  for (const n of nums) {
+    const sel = el("select", {}, el("option", { value: "" }, "— unassigned —"),
+      ...agents.map(a => el("option", { value: a.id, selected: a.id === n.agent_id }, a.name)));
+    sel.onchange = () => api(`/v1/phone-numbers/${n.id}`, { method: "PUT", body: JSON.stringify({ e164: n.e164, agent_id: sel.value || null }) });
+    rows.append(el("tr", {}, el("td", {}, n.e164), el("td", {}, sel)));
+  }
+  $("n_agent").replaceChildren(el("option", { value: "" }, "— none —"), ...agents.map(a => el("option", { value: a.id }, a.name)));
+}
+$("addNumber").onclick = async () => {
+  try {
+    await api("/v1/phone-numbers", { method: "POST", body: JSON.stringify({ e164: $("n_e164").value.trim(), agent_id: $("n_agent").value || null }) });
+    $("numberErr").textContent = ""; $("n_e164").value = ""; loadNumbers();
+  } catch (e) { $("numberErr").textContent = e.message; }
+};
+
+// --- usage ---
+async function loadUsage() {
+  const u = await api("/v1/usage");
+  if (!agents.length) agents = await api("/v1/agents");
+  const name = Object.fromEntries(agents.map(a => [a.id, a.name]));
+  const stat = (k, v) => el("div", { className: "stat" }, el("div", { className: "muted" }, k), el("div", { className: "v" }, v));
+  $("stats").replaceChildren(stat("Calls", String(u.calls)), stat("Minutes", String(u.minutes)),
+    stat("Plan", u.plan), stat("Estimated bill", money(u.estimate.total_cents)));
+  $("usageRows").replaceChildren(...u.by_agent.map(r => el("tr", {}, el("td", {}, name[r.agent_id] || r.agent_id), el("td", {}, String(r.calls)), el("td", {}, String(r.minutes)))));
+}
+
+if (KEY) login();
+</script>
+</body>
+</html>
