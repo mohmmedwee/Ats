@@ -6,7 +6,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, DateTime, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from callcraft.db import Base
@@ -24,7 +24,11 @@ class Organization(Base):
     __tablename__ = "organizations"
     id: Mapped[str] = mapped_column(String(40), primary_key=True, default=_id("org"))
     name: Mapped[str] = mapped_column(String(200))
-    plan: Mapped[str] = mapped_column(String(32), default="starter")
+    plan: Mapped[str] = mapped_column(String(32), default="free")
+    # prepaid: usage draws credits and stops at zero; invoice: metered, billed later.
+    billing_mode: Mapped[str] = mapped_column(String(16), default="prepaid")
+    # Credits used beyond the balance by work already in flight; settled by the next top-up.
+    credit_overdraft: Mapped[int] = mapped_column(Integer, default=0)
     # Data governance: 0 keeps transcripts forever.
     retention_days: Mapped[int] = mapped_column(Integer, default=0)
     redact_pii: Mapped[bool] = mapped_column(default=False)
@@ -59,6 +63,8 @@ class Agent(Base):
     # auto: live streaming when a speech provider is configured, else turn-based
     voice_mode: Mapped[str] = mapped_column(String(8), default="auto")
     report_language: Mapped[str] = mapped_column(String(8), default="en")
+    # Arabic agents: answer in the dialect the caller speaks, with a voice from it.
+    match_dialect: Mapped[bool] = mapped_column(default=True)
     greeting: Mapped[str] = mapped_column(Text)
     instructions: Mapped[str] = mapped_column(Text)
     knowledge: Mapped[str] = mapped_column(Text, default="")
@@ -111,7 +117,9 @@ class Call(Base):
     answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     duration_seconds: Mapped[int] = mapped_column(Integer, default=0)
-    billed_cents: Mapped[int] = mapped_column(Integer, default=0)
+    # Free calls (the text test console, the public website demo) are not metered.
+    metered: Mapped[bool] = mapped_column(default=True)
+    credits_used: Mapped[int] = mapped_column(Integer, default=0)
 
     turns: Mapped[list[Turn]] = relationship(
         back_populates="call", order_by="Turn.seq", cascade="all, delete-orphan"
@@ -158,3 +166,33 @@ class Lead(Base):
     message: Mapped[str] = mapped_column(Text, default="")
     locale: Mapped[str] = mapped_column(String(8), default="en")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class CreditGrant(Base):
+    """Credits added to an organization: the free allowance, a top-up, an adjustment."""
+
+    __tablename__ = "credit_grants"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=_id("cg"))
+    organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
+    source: Mapped[str] = mapped_column(String(16))  # free | topup | adjustment
+    credits: Mapped[int] = mapped_column(Integer)
+    remaining: Mapped[int] = mapped_column(Integer)
+    amount_halalas: Mapped[int] = mapped_column(Integer, default=0)  # what was paid
+    reference: Mapped[str] = mapped_column(String(120), default="")  # payment / invoice id
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class UsageRecord(Base):
+    """One metered use of a product. Append-only."""
+
+    __tablename__ = "usage_records"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
+    product: Mapped[str] = mapped_column(String(32))
+    quantity: Mapped[float] = mapped_column(Float)
+    credits: Mapped[int] = mapped_column(Integer)
+    reference: Mapped[str] = mapped_column(String(64), default="")  # call id / request id
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, index=True
+    )

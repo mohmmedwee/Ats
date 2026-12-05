@@ -25,15 +25,17 @@ def test_twiml_escapes_spoken_text() -> None:
     assert "<Dial>+1415</Dial>" in twilio.transfer("hold", "+1415", voice="v", language="en-US")
 
 
-def test_billing_per_second_rounded_up() -> None:
-    starter = billing.plan_for("starter")
-    assert billing.call_charge_cents(0, starter) == 0
-    assert billing.call_charge_cents(60, starter) == 14
-    assert billing.call_charge_cents(61, starter) == 15
-    growth = billing.plan_for("growth")
-    inv = billing.period_invoice_cents(5_000 * 60 + 600, growth)
-    assert inv["usage_cents"] == 110 and inv["total_cents"] == 49_900 + 110
-    assert billing.plan_for("nope").key == "starter"
+def test_credit_pricing_rounds_up_per_second() -> None:
+    assert billing.credits_for("phone_minute", 0) == 0
+    assert billing.credits_for("phone_minute", 1) == 550
+    assert billing.credits_for("phone_minute", 61 / 60) == 560  # 559.17 rounds up
+    assert billing.credits_for("tts", 0.3) == 60
+    assert billing.credits_for("stt_batch", 2.0) == 30
+    assert billing.call_product("web") == "agent_minute"
+    assert billing.call_product("inbound") == "phone_minute"
+    assert billing.plan_for("nope").key == "free"
+    prices = billing.price_list()
+    assert prices["currency"] == "SAR" and len(prices["plans"]) == 5  # type: ignore[arg-type]
 
 
 def test_webhook_signature_verify() -> None:

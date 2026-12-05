@@ -69,10 +69,13 @@ async def finalize(
     call.duration_seconds = max(0, duration_seconds)
     # The raw model conversation is only needed while the call is live.
     call.llm_messages = []
-    # The web test console is free; phone minutes are metered.
-    if call.direction != "web":
-        call.billed_cents = billing.call_charge_cents(
-            call.duration_seconds, billing.plan_for(org.plan)
+    if call.metered:
+        call.credits_used = await billing.charge(
+            session,
+            org,
+            billing.call_product(call.direction),
+            call.duration_seconds / 60,
+            reference=call.id,
         )
     return True
 
@@ -163,7 +166,7 @@ def call_payload(call: Call) -> dict[str, Any]:
         "status": call.status,
         "end_reason": call.end_reason,
         "duration_seconds": call.duration_seconds,
-        "billed_cents": call.billed_cents,
+        "credits_used": call.credits_used,
         "summary": call.summary,
         "sentiment": call.sentiment,
         "extracted": call.extracted,

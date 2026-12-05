@@ -6,7 +6,9 @@ Internally every stream is 16 kHz, 16-bit, mono PCM ("pcm16"). Phone audio
 
 from __future__ import annotations
 
+import asyncio
 import io
+import shutil
 import wave
 
 import numpy as np
@@ -92,6 +94,77 @@ def silence(seconds: float) -> bytes:
     return bytes(int(RATE * seconds) * 2)
 
 
+class UnsupportedAudio(ValueError):
+    pass
+
+
+def from_wav(data: bytes) -> bytes:
+    """Any PCM16 WAV (any rate, mono or stereo) -> 16 kHz mono pcm16."""
+    try:
+        with wave.open(io.BytesIO(data), "rb") as w:
+            if w.getsampwidth() != 2 or w.getcomptype() != "NONE":
+                raise UnsupportedAudio("WAV must be 16-bit PCM")
+            channels, rate = w.getnchannels(), w.getframerate()
+            frames = w.readframes(w.getnframes())
+    except (wave.Error, EOFError) as exc:
+        raise UnsupportedAudio("not a readable WAV file") from exc
+    samples = np.frombuffer(frames, dtype=np.int16)
+    if channels > 1:
+        samples = samples.reshape(-1, channels).mean(axis=1).astype(np.int16)
+    return resample(samples, rate, RATE).tobytes()
+
+
+async def decode(data: bytes) -> bytes:
+    """An uploaded audio file -> 16 kHz mono pcm16. WAV is read directly; other
+    formats (mp3, m4a, ogg, webm, flac) need ffmpeg on the host."""
+    if data[:4] == b"RIFF" and data[8:12] == b"WAVE":
+        return from_wav(data)
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg is None:
+        raise UnsupportedAudio("send 16-bit PCM WAV (this server cannot convert other formats)")
+    proc = await asyncio.create_subprocess_exec(
+        ffmpeg,
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-i",
+        "pipe:0",
+        "-f",
+        "s16le",
+        "-ac",
+        "1",
+        "-ar",
+        str(RATE),
+        "pipe:1",
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    out, _err = await asyncio.wait_for(proc.communicate(data), timeout=60)
+    if proc.returncode != 0 or not out:
+        raise UnsupportedAudio("could not decode the audio file")
+    return out
+
+
+def split_long(pcm: bytes, max_seconds: float = 30.0, search_seconds: float = 5.0) -> list[bytes]:
+    """Cut long audio into chunks of at most max_seconds, at the quietest 20 ms in
+    the last search_seconds of each window, so words are rarely split."""
+    max_bytes = int(max_seconds * RATE) * 2
+    search = int(search_seconds * 1000 / FRAME_MS)
+    chunks: list[bytes] = []
+    while len(pcm) > max_bytes:
+        window = pcm[:max_bytes]
+        n = len(window) // FRAME_BYTES
+        candidates = range(max(1, n - search), n)
+        cut = min(candidates, key=lambda i: rms(window[i * FRAME_BYTES : (i + 1) * FRAME_BYTES]))
+        cut_at = cut * FRAME_BYTES
+        chunks.append(pcm[:cut_at])
+        pcm = pcm[cut_at:]
+    if pcm:
+        chunks.append(pcm)
+    return chunks
+
+
 class VAD:
     """Energy voice-activity detector with an adaptive noise floor.
 
@@ -124,6 +197,11 @@ class VAD:
     @property
     def in_speech(self) -> bool:
         return self._speech is not None
+
+    @property
+    def partial(self) -> bytes:
+        """The utterance so far, while speech is ongoing (for interim transcripts)."""
+        return b"".join(self._speech) if self._speech else b""
 
     def feed(self, frame: bytes) -> bytes | None:
         level = rms(frame)

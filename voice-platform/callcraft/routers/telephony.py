@@ -9,7 +9,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request,
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from callcraft import services, tokens
+from callcraft import billing, services, tokens
 from callcraft.db import get_session
 from callcraft.engine import Action
 from callcraft.models import Agent, Call, Organization, PhoneNumber
@@ -98,6 +98,11 @@ async def inbound(
 
     call = await session.scalar(select(Call).where(Call.provider_sid == params.get("CallSid")))
     if call is None:
+        try:
+            await billing.require_credit(session, org)
+        except billing.InsufficientCredit:
+            log.warning("rejecting inbound call for %s: no credit", org.id)
+            return _reject("Sorry, this line is not available right now. Please try again later.")
         call = Call(
             organization_id=org.id,
             agent_id=agent.id,

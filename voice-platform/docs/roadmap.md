@@ -17,11 +17,28 @@ Next in this area:
   and handle noisy lines.
 - Measure end-of-speech to first-audio latency per provider and publish the numbers.
 - Pronunciation dictionaries per agent (brand names, Arabic names, places).
-- More Arabic voices per dialect; voice cloning for brand voices, with consent.
+
+## Phase 2b — Speech platform (done)
+
+Standalone speech-to-text (batch of any length with word timestamps, realtime with
+partial results over WebSockets) and text-to-speech (file or streamed) APIs; dialect
+detection on every transcript and dialect-following live agents; prepaid SAR credit
+ledger shared by every product; no-signup website playground; Python and JavaScript
+SDKs; developer section on the website.
+
+Next in this area:
+- Native streaming recognition per provider (replaces re-recognition for partials).
+- Speaker diarization for batch and realtime transcripts.
+- Voice cloning for brand voices: only with recorded consent from the speaker, an
+  account, and a review step; never from a playground upload.
+- A trained dialect classifier, evaluated on labelled calls per dialect.
+- Bot protection (Turnstile/reCAPTCHA) on the playground before launch.
+- A Go SDK.
 
 ## Phase 3 — Business readiness
 
-- Stripe subscriptions and metered usage from `billing.py`.
+- Payment-gateway checkout (mada, cards, Apple Pay) calling the top-up endpoint;
+  low-balance alerts, auto top-up, invoices with VAT.
 - Self-serve signup, team members and roles, key rotation in the UI.
 - Postgres + Alembic migrations, a job queue for post-call work, per-org rate limits and
   concurrency caps per plan.
@@ -49,8 +66,11 @@ HIPAA-ready workspace with BAAs, SOC 2 / local certifications, white-label for a
   the request is not prevented. Route tool traffic through an egress proxy in production.
 - Tables are created at startup; there are no migrations yet.
 - No per-organization rate limits or concurrency enforcement yet (plans define them).
-- Live sessions and the demo rate limit live in process memory: run one worker, or use
-  sticky routing.
+- Live sessions, realtime transcription sockets and the demo/playground rate limits
+  live in process memory: run one worker, or use sticky routing.
+- Concurrent-call limits per plan are defined but not enforced yet.
+- Realtime partial results re-recognise the utterance so far (about once a second),
+  which costs more provider calls than native streaming recognition.
 - The energy-based VAD is tuned for clean lines; noisy environments need a neural VAD.
 - Speech vendor adapters are written against their documented REST APIs but have not yet
   been exercised against live accounts.

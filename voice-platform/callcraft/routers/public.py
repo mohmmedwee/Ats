@@ -5,15 +5,18 @@ from __future__ import annotations
 import time
 from collections import defaultdict, deque
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import Response
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from callcraft import billing
+from callcraft import audio, billing
 from callcraft.db import get_session
 from callcraft.models import Agent, Lead
+from callcraft.routers import speech
 from callcraft.routers.live import LiveTicket, open_web_call
 from callcraft.runtime import Runtime, get_runtime
+from callcraft.speech import voice_catalog
 
 router = APIRouter(prefix="/public")
 
@@ -37,6 +40,7 @@ class RateLimiter:
 
 
 demo_limiter = RateLimiter(limit=5, window_seconds=3600)
+playground_limiter = RateLimiter(limit=30, window_seconds=3600)
 lead_limiter = RateLimiter(limit=5, window_seconds=3600)
 
 
@@ -50,7 +54,10 @@ async def config(rt: Runtime = Depends(get_runtime)) -> dict[str, object]:
         "brand": rt.settings.brand_name,
         "demo_available": bool(rt.settings.demo_agent_id),
         "demo_max_seconds": rt.settings.demo_max_seconds,
-        "plans": [p.__dict__ for p in billing.PLANS.values()],
+        "playground": rt.settings.playground_enabled,
+        "playground_max_seconds": rt.settings.playground_max_seconds,
+        "playground_max_chars": rt.settings.playground_max_chars,
+        "prices": billing.price_list(),
     }
 
 
@@ -68,7 +75,7 @@ async def demo_live(
     agent = await session.get(Agent, rt.settings.demo_agent_id)
     if agent is None:
         raise HTTPException(404, "no demo agent configured")
-    ticket = await open_web_call(session, rt, agent)
+    ticket = await open_web_call(session, rt, agent, metered=False)
     request.app.state.demo_calls[ticket.call_id] = rt.settings.demo_max_seconds
     return ticket
 
@@ -91,3 +98,75 @@ async def create_lead(
     session.add(Lead(**body.model_dump()))
     await session.commit()
     return {"status": "received"}
+
+
+# --- Speech playground: try speech-to-text and text-to-speech without an account -----
+
+
+def _playground(request: Request, rt: Runtime) -> None:
+    if not rt.settings.playground_enabled:
+        raise HTTPException(404, "the playground is not enabled")
+    if not playground_limiter.allow(_client_ip(request)):
+        raise HTTPException(429, "playground limit reached, try again later")
+
+
+def _consent(value: bool) -> None:
+    if not value:
+        raise HTTPException(
+            422, "consent is required: your recording is processed to show the result"
+        )
+
+
+@router.get("/voices")
+async def public_voices(rt: Runtime = Depends(get_runtime)) -> list[dict[str, str]]:
+    return voice_catalog(rt.settings)
+
+
+@router.post("/playground/transcribe")
+async def playground_transcribe(
+    request: Request,
+    file: UploadFile = File(),
+    language: str = Form(default="auto"),
+    consent: bool = Form(default=False),
+    rt: Runtime = Depends(get_runtime),
+) -> dict[str, object]:
+    """Transcribe a short recording. Audio and text are not stored."""
+    _consent(consent)
+    _playground(request, rt)
+    languages = speech.parse_languages(language)
+    data = await file.read(10 * 1024 * 1024 + 1)
+    if len(data) > 10 * 1024 * 1024:
+        raise HTTPException(413, "the playground takes files up to 10 MB")
+    try:
+        pcm = await audio.decode(data)
+    except audio.UnsupportedAudio as exc:
+        raise HTTPException(415, str(exc)) from exc
+    limit = rt.settings.playground_max_seconds
+    if audio.duration_seconds(pcm) > limit:
+        raise HTTPException(413, f"the playground takes up to {limit} seconds of audio")
+    return await speech.transcribe_upload(rt.stt, audio.to_wav(pcm), languages, words=True)
+
+
+@router.post("/playground/synthesize", response_class=Response)
+async def playground_synthesize(
+    body: speech.SynthesisIn, request: Request, rt: Runtime = Depends(get_runtime)
+) -> Response:
+    _playground(request, rt)
+    if len(body.text) > rt.settings.playground_max_chars:
+        raise HTTPException(
+            413, f"the playground takes up to {rt.settings.playground_max_chars} characters"
+        )
+    return await speech.synthesize_response(rt.tts, body.model_copy(update={"stream": False}))
+
+
+@router.post("/playground/realtime", response_model=speech.RealtimeTicket, status_code=201)
+async def playground_realtime(
+    request: Request,
+    language: str = "auto",
+    consent: bool = False,
+    rt: Runtime = Depends(get_runtime),
+) -> speech.RealtimeTicket:
+    """A realtime transcription ticket, capped at the playground length."""
+    _consent(consent)
+    _playground(request, rt)
+    return speech.realtime_ticket(rt, "public", speech.parse_languages(language))

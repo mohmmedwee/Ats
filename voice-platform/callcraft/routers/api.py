@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hmac
 import secrets
+from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -26,7 +27,15 @@ from sqlalchemy.orm import selectinload
 from callcraft import billing, privacy, services
 from callcraft.auth import current_org, new_api_key
 from callcraft.db import get_session
-from callcraft.models import Agent, ApiKey, AuditEvent, Call, Organization, PhoneNumber
+from callcraft.models import (
+    Agent,
+    ApiKey,
+    AuditEvent,
+    Call,
+    CreditGrant,
+    Organization,
+    PhoneNumber,
+)
 from callcraft.runtime import Runtime, get_runtime
 from callcraft.schemas import (
     AgentIn,
@@ -48,7 +57,7 @@ router = APIRouter(prefix="/v1")
 
 class OrgIn(BaseModel):
     name: str = Field(min_length=1, max_length=200)
-    plan: str = "starter"
+    plan: str = "free"
 
 
 class OrgCreated(BaseModel):
@@ -59,6 +68,12 @@ class OrgCreated(BaseModel):
     webhook_secret: str
 
 
+def _require_admin(rt: Runtime, token: str | None) -> None:
+    expected = rt.settings.admin_token
+    if not expected or not token or not hmac.compare_digest(token, expected):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "admin token required")
+
+
 @router.post("/organizations", response_model=OrgCreated, status_code=201)
 async def create_org(
     body: OrgIn,
@@ -66,16 +81,20 @@ async def create_org(
     session: AsyncSession = Depends(get_session),
     rt: Runtime = Depends(get_runtime),
 ) -> OrgCreated:
-    expected = rt.settings.admin_token
-    if not expected or not x_admin_token or not hmac.compare_digest(x_admin_token, expected):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "admin token required")
+    _require_admin(rt, x_admin_token)
     if body.plan not in billing.PLANS:
         raise HTTPException(422, f"plan must be one of {sorted(billing.PLANS)}")
+    plan = billing.PLANS[body.plan]
     org = Organization(
-        name=body.name, plan=body.plan, webhook_secret=f"whsec_{secrets.token_urlsafe(24)}"
+        name=body.name,
+        plan=body.plan,
+        billing_mode="invoice" if plan.invoiced else "prepaid",
+        webhook_secret=f"whsec_{secrets.token_urlsafe(24)}",
     )
     session.add(org)
     await session.flush()
+    if rt.settings.free_credits > 0:
+        await billing.grant(session, org, rt.settings.free_credits, source="free")
     full, prefix, digest = new_api_key()
     session.add(ApiKey(organization_id=org.id, prefix=prefix, secret_hash=digest))
     await privacy.audit(
@@ -87,10 +106,107 @@ async def create_org(
     )
 
 
+class TopUpIn(BaseModel):
+    """Record a payment. With `plan`, the pack's credits and price apply and the
+    organization moves to that plan; otherwise give `credits` (and what was paid)."""
+
+    plan: str | None = None
+    credits: int | None = Field(default=None, gt=0, le=1_000_000_000)
+    amount_sar: float = Field(default=0, ge=0)
+    reference: str = Field(default="", max_length=120)
+    source: str = Field(default="topup", pattern="^(topup|adjustment)$")
+
+
+@router.post("/organizations/{org_id}/credits", status_code=201)
+async def top_up(
+    org_id: str,
+    body: TopUpIn,
+    x_admin_token: str | None = Header(default=None),
+    session: AsyncSession = Depends(get_session),
+    rt: Runtime = Depends(get_runtime),
+) -> dict[str, object]:
+    """Operator endpoint, called by the payment integration once a payment clears."""
+    _require_admin(rt, x_admin_token)
+    org = await session.get(Organization, org_id)
+    if org is None:
+        raise HTTPException(404, "organization not found")
+    credits, amount = body.credits, body.amount_sar
+    if body.plan is not None:
+        pack = billing.PLANS.get(body.plan)
+        if pack is None or pack.invoiced or pack.price_sar == 0:
+            raise HTTPException(422, "plan must be a paid credit pack")
+        credits, amount = pack.credits, pack.price_sar
+        org.plan = pack.key
+    if not credits:
+        raise HTTPException(422, "give a plan or a number of credits")
+    row = await billing.grant(
+        session,
+        org,
+        credits,
+        source=body.source,
+        amount_halalas=round(amount * 100),
+        reference=body.reference,
+    )
+    await privacy.audit(
+        session,
+        org.id,
+        "admin",
+        "credits.granted",
+        org.id,
+        {"credits": credits, "amount_sar": amount, "reference": body.reference},
+    )
+    await session.commit()
+    return {
+        "grant_id": row.id,
+        "credits": credits,
+        "expires_at": row.expires_at.isoformat(),
+        "balance": await billing.balance(session, org),
+    }
+
+
+class BillingModeIn(BaseModel):
+    plan: str | None = None
+    billing_mode: str | None = Field(default=None, pattern="^(prepaid|invoice)$")
+
+
+@router.put("/organizations/{org_id}/billing")
+async def set_billing(
+    org_id: str,
+    body: BillingModeIn,
+    x_admin_token: str | None = Header(default=None),
+    session: AsyncSession = Depends(get_session),
+    rt: Runtime = Depends(get_runtime),
+) -> dict[str, str]:
+    """Operator endpoint: move an organization to a plan or to invoiced billing."""
+    _require_admin(rt, x_admin_token)
+    org = await session.get(Organization, org_id)
+    if org is None:
+        raise HTTPException(404, "organization not found")
+    if body.plan is not None:
+        if body.plan not in billing.PLANS:
+            raise HTTPException(422, f"plan must be one of {sorted(billing.PLANS)}")
+        org.plan = body.plan
+    if body.billing_mode is not None:
+        org.billing_mode = body.billing_mode
+    await privacy.audit(
+        session, org.id, "admin", "billing.changed", org.id, body.model_dump(exclude_none=True)
+    )
+    await session.commit()
+    return {"plan": org.plan, "billing_mode": org.billing_mode}
+
+
 @router.get("/me")
-async def me(org: Organization = Depends(current_org)) -> dict[str, object]:
+async def me(
+    org: Organization = Depends(current_org), session: AsyncSession = Depends(get_session)
+) -> dict[str, object]:
     plan = billing.plan_for(org.plan)
-    return {"id": org.id, "name": org.name, "plan": plan.__dict__}
+    return {
+        "id": org.id,
+        "name": org.name,
+        "plan": asdict(plan),
+        "billing_mode": org.billing_mode,
+        "credit_balance": await billing.balance(session, org),
+    }
 
 
 # --- Agents ------------------------------------------------------------------------
@@ -305,6 +421,7 @@ async def place_call(
         raise HTTPException(422, "from_number must be a number registered to your organization")
     if not rt.twilio.configured:
         raise HTTPException(503, "telephony is not configured on this deployment")
+    await billing.require_credit(session, org)
 
     call = Call(
         organization_id=org.id,
@@ -362,6 +479,7 @@ async def start_session(
         direction="web",
         status="in-progress",
         answered_at=datetime.now(UTC),
+        metered=False,  # the text test console is free
     )
     session.add(call)
     await session.flush()
@@ -428,25 +546,68 @@ async def usage(
     since = datetime.now(UTC) - timedelta(days=days)
     rows = (
         await session.execute(
-            select(Call.agent_id, func.count(), func.coalesce(func.sum(Call.duration_seconds), 0))
-            .where(
-                Call.organization_id == org.id, Call.direction != "web", Call.created_at >= since
+            select(
+                Call.agent_id,
+                func.count(),
+                func.coalesce(func.sum(Call.duration_seconds), 0),
+                func.coalesce(func.sum(Call.credits_used), 0),
             )
+            .where(Call.organization_id == org.id, Call.created_at >= since)
             .group_by(Call.agent_id)
         )
     ).all()
-    total_seconds = sum(int(r[2]) for r in rows)
-    plan = billing.plan_for(org.plan)
+    products = await billing.usage_summary(session, org, since)
     return {
         "since": since.isoformat(),
-        "plan": plan.key,
+        "plan": org.plan,
         "calls": sum(int(r[1]) for r in rows),
-        "minutes": round(total_seconds / 60, 1),
+        "minutes": round(sum(int(r[2]) for r in rows) / 60, 1),
         "by_agent": [
-            {"agent_id": r[0], "calls": int(r[1]), "minutes": round(int(r[2]) / 60, 1)}
+            {
+                "agent_id": r[0],
+                "calls": int(r[1]),
+                "minutes": round(int(r[2]) / 60, 1),
+                "credits": int(r[3]),
+            }
             for r in rows
         ],
-        "estimate": billing.period_invoice_cents(total_seconds, plan),
+        "by_product": products,
+        "credits": sum(int(p["credits"]) for p in products),  # type: ignore[call-overload]
+    }
+
+
+@router.get("/billing")
+async def billing_overview(
+    org: Organization = Depends(current_org), session: AsyncSession = Depends(get_session)
+) -> dict[str, object]:
+    """Balance, active credit grants, and the price list."""
+    grants = (
+        await session.execute(
+            select(CreditGrant)
+            .where(CreditGrant.organization_id == org.id)
+            .order_by(CreditGrant.created_at.desc())
+            .limit(50)
+        )
+    ).scalars()
+    return {
+        "plan": org.plan,
+        "billing_mode": org.billing_mode,
+        "balance": await billing.balance(session, org),
+        "overdraft": org.credit_overdraft,
+        "grants": [
+            {
+                "id": g.id,
+                "source": g.source,
+                "credits": g.credits,
+                "remaining": g.remaining,
+                "amount_sar": g.amount_halalas / 100,
+                "reference": g.reference,
+                "created_at": g.created_at.isoformat(),
+                "expires_at": g.expires_at.isoformat(),
+            }
+            for g in grants
+        ],
+        "prices": billing.price_list(),
     }
 
 

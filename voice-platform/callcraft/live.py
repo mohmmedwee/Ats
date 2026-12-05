@@ -18,12 +18,12 @@ import logging
 import re
 from typing import Any, Protocol
 
-from callcraft import audio, services
+from callcraft import audio, dialects, services
 from callcraft.db import sessionmaker
 from callcraft.engine import Action
 from callcraft.models import Agent, Call, Organization
 from callcraft.runtime import Runtime
-from callcraft.speech import pick_language
+from callcraft.speech import ARABIC, pick_language
 
 log = logging.getLogger("callcraft.live")
 
@@ -90,6 +90,7 @@ class LiveSession:
         self.ended = False
         self.end_reason: str | None = None
         self.agent: Agent | None = None
+        self.dialect: dialects.DialectGuess | None = None  # the caller's, once known
         self._tasks: list[asyncio.Task[None]] = []
 
     # --- lifecycle -------------------------------------------------------------
@@ -175,6 +176,9 @@ class LiveSession:
             if lang == self.agent.language
             else ""
         )
+        caller_locale = self.dialect.locale if self.dialect else None
+        if lang.startswith("ar") and caller_locale and caller_locale != lang:
+            lang, voice = caller_locale, ""  # that dialect's default voice
         try:
             pcm = await self.rt.tts.synthesize(text, language=lang, voice=voice)
         except Exception:
@@ -219,12 +223,36 @@ class LiveSession:
                     await self.t.send_event(
                         {"type": "caller", "text": heard.text, "language": heard.language}
                     )
+                    await self._follow_dialect(heard.text)
                     await self._turn(heard.text)
             except Exception:
                 log.exception("live turn failed for call %s", self.call_id)
             finally:
                 self.busy = False
                 self.last_activity = max(self.last_activity, self.loop.time())
+
+    async def _follow_dialect(self, text: str) -> None:
+        """Match the caller's Arabic dialect when the agent is set to."""
+        agent = self.agent
+        if agent is None or not agent.match_dialect or not agent.language.startswith("ar"):
+            return
+        if not ARABIC.search(text):
+            return
+        guess = dialects.detect(text)
+        if guess.dialect in ("unknown", "msa") or guess.confidence < 0.5:
+            return
+        if self.dialect is not None and self.dialect.dialect == guess.dialect:
+            return
+        self.dialect = guess
+        await self.t.send_event({"type": "dialect", **guess.as_dict()})
+
+    def _dialect_note(self) -> str | None:
+        if self.dialect is None or self.agent is None:
+            return None
+        if self.dialect.locale == self.agent.language:
+            return None
+        label = self.dialect.label
+        return f"[The caller speaks {label}. Reply in natural spoken {label}.]"
 
     async def _turn(self, text: str | None) -> None:
         generation = self.generation
@@ -246,6 +274,9 @@ class LiveSession:
                 await sentences.put(s)
 
         note, self.note = self.note, None
+        dialect_note = self._dialect_note()
+        if dialect_note:
+            note = f"{dialect_note} {note}" if note else dialect_note
         async with sessionmaker()() as db:
             call, agent, org = await self._load(db)
             action: Action = await self.rt.engine(org).handle(

@@ -86,3 +86,58 @@ export class LiveCall {
     this.onEvent({ type: "closed" });
   }
 }
+
+// Microphone capture as 16 kHz mono pcm16, for the speech playground and SDK demos.
+//   const rec = new MicRecorder({ onChunk: (buf) => ws.send(buf), onLevel });
+//   await rec.start(); ...; const pcm = rec.stop();   // Int16Array of everything
+export class MicRecorder {
+  constructor({ onChunk = () => {}, onLevel = () => {} } = {}) {
+    this.onChunk = onChunk;
+    this.onLevel = onLevel;
+    this.chunks = [];
+  }
+
+  async start() {
+    this.ctx = new AudioContext();
+    this.stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    });
+    await this.ctx.audioWorklet.addModule("/static/mic-worklet.js");
+    this.mic = this.ctx.createMediaStreamSource(this.stream);
+    this.node = new AudioWorkletNode(this.ctx, "mic-processor");
+    this.node.port.onmessage = (e) => {
+      const pcm = new Int16Array(e.data);
+      this.chunks.push(pcm);
+      this.onChunk(e.data);
+      let sum = 0;
+      for (const v of pcm) sum += v * v;
+      this.onLevel(Math.min(1, Math.sqrt(sum / pcm.length) / 6000));
+    };
+    this.mic.connect(this.node);
+  }
+
+  stop() {
+    this.node?.disconnect();
+    this.mic?.disconnect();
+    this.stream?.getTracks().forEach((t) => t.stop());
+    this.ctx?.close();
+    const out = new Int16Array(this.chunks.reduce((n, c) => n + c.length, 0));
+    let at = 0;
+    for (const c of this.chunks) { out.set(c, at); at += c.length; }
+    this.chunks = [];
+    return out;
+  }
+}
+
+// Wrap pcm16 samples in a WAV container.
+export function pcmToWav(samples, rate = 16000) {
+  const buf = new ArrayBuffer(44 + samples.length * 2);
+  const v = new DataView(buf);
+  const str = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  str(0, "RIFF"); v.setUint32(4, 36 + samples.length * 2, true); str(8, "WAVE");
+  str(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  str(36, "data"); v.setUint32(40, samples.length * 2, true);
+  new Int16Array(buf, 44).set(samples);
+  return new Blob([buf], { type: "audio/wav" });
+}

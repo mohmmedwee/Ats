@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisco
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from callcraft import audio, tokens
+from callcraft import audio, billing, tokens
 from callcraft.auth import current_org
 from callcraft.db import get_session
 from callcraft.live import LiveSession
@@ -31,13 +31,16 @@ class LiveTicket(BaseModel):
     sample_rate: int = audio.RATE
 
 
-async def open_web_call(session: AsyncSession, rt: Runtime, agent: Agent) -> LiveTicket:
+async def open_web_call(
+    session: AsyncSession, rt: Runtime, agent: Agent, *, metered: bool = True
+) -> LiveTicket:
     call = Call(
         organization_id=agent.organization_id,
         agent_id=agent.id,
         direction="web",
         status="in-progress",
         answered_at=datetime.now(UTC),
+        metered=metered,
     )
     session.add(call)
     await session.commit()
@@ -57,6 +60,7 @@ async def start_live(
     agent = await session.get(Agent, agent_id)
     if agent is None or agent.organization_id != org.id:
         raise HTTPException(404, "agent not found")
+    await billing.require_credit(session, org)
     return await open_web_call(session, rt, agent)
 
 

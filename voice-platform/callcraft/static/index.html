@@ -72,7 +72,7 @@
     <button data-tab="agents" class="on">Agents</button>
     <button data-tab="calls">Calls</button>
     <button data-tab="numbers">Numbers</button>
-    <button data-tab="usage">Usage</button>
+    <button data-tab="usage">Billing</button>
     <button data-tab="settings">Settings</button>
   </nav>
   <span style="flex:1"></span>
@@ -119,6 +119,8 @@
           <select id="f_voice_mode"><option value="auto">Auto (live when speech is configured)</option><option value="live">Live: streaming, interruptible</option><option value="turn">Turn-based (carrier speech)</option></select></div>
         <div><label>Reports language</label>
           <select id="f_report_language"><option value="en">English</option><option value="ar">العربية</option></select></div>
+        <div><label>Match caller's dialect <small>— Arabic, live mode</small></label>
+          <select id="f_match_dialect"><option value="true">Yes: reply in the caller's dialect</option><option value="false">No: keep the agent's dialect</option></select></div>
         <div><label>Live voice <small>(speech provider voice, blank = dialect default)</small></label><input id="f_live_voice" class="ltr" placeholder="ar-SA-ZariyahNeural"></div>
         <div><label>Second-language live voice</label><input id="f_secondary_live_voice" class="ltr" placeholder="en-US-AvaNeural"></div>
         <div><label>Carrier voice <small>(turn-based calls, blank = default)</small></label><input id="f_voice" class="ltr"></div>
@@ -213,10 +215,15 @@
 
   <section id="usage" class="hidden">
     <div class="panel">
-      <h2>Usage — last 30 days</h2>
+      <h2>Billing and usage — last 30 days</h2>
       <div class="stats" id="stats"></div>
+      <p class="muted" id="billingNote"></p>
+      <h3 style="margin-top:16px">By product</h3>
+      <table><thead><tr><th>Product</th><th>Requests</th><th>Quantity</th><th>Credits</th><th>SAR</th></tr></thead><tbody id="productRows"></tbody></table>
       <h3 style="margin-top:16px">By agent</h3>
-      <table><thead><tr><th>Agent</th><th>Calls</th><th>Minutes</th></tr></thead><tbody id="usageRows"></tbody></table>
+      <table><thead><tr><th>Agent</th><th>Calls</th><th>Minutes</th><th>Credits</th></tr></thead><tbody id="usageRows"></tbody></table>
+      <h3 style="margin-top:16px">Credit history</h3>
+      <table><thead><tr><th>Added</th><th>Source</th><th>Credits</th><th>Remaining</th><th>Paid (SAR)</th><th>Expires</th></tr></thead><tbody id="grantRows"></tbody></table>
     </div>
   </section>
 </main>
@@ -248,7 +255,6 @@ async function api(path, opts = {}) {
 
 const fmtTime = (s) => s ? new Date(s).toLocaleString() : "";
 const fmtDur = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-const money = (c) => "$" + (c / 100).toFixed(2);
 
 // --- auth & navigation ---
 async function login() {
@@ -289,7 +295,7 @@ async function loadAgents() {
 
 const FIELDS = ["name", "company_name", "greeting", "instructions", "knowledge", "language", "voice",
                 "transfer_number", "max_call_seconds", "effort", "record_calls", "webhook_url",
-                "secondary_language", "voice_mode", "report_language", "live_voice", "secondary_live_voice"];
+                "secondary_language", "voice_mode", "report_language", "live_voice", "secondary_live_voice", "match_dialect"];
 const LANGS = [["ar-SA", "العربية — السعودية"], ["ar-AE", "العربية — الإمارات"], ["ar-KW", "العربية — الكويت"],
   ["ar-QA", "العربية — قطر"], ["ar-BH", "العربية — البحرين"], ["ar-OM", "العربية — عُمان"], ["ar-EG", "العربية — مصر"],
   ["ar-JO", "العربية — الأردن"], ["ar-LB", "العربية — لبنان"], ["ar-MA", "العربية — المغرب"], ["ar", "العربية الفصحى"],
@@ -299,7 +305,7 @@ $("f_secondary_language").replaceChildren(el("option", { value: "" }, "—"), ..
 function edit(a) {
   current = a;
   $("editorTitle").textContent = a ? `${tr("Edit")} ${a.name}` : tr("New agent");
-  for (const f of FIELDS) $("f_" + f).value = String(a ? (a[f] ?? "") : ({ language: "ar-SA", secondary_language: "en-US", max_call_seconds: 600, record_calls: "false", voice_mode: "auto", report_language: "en" }[f] ?? ""));
+  for (const f of FIELDS) $("f_" + f).value = String(a ? (a[f] ?? "") : ({ language: "ar-SA", secondary_language: "en-US", max_call_seconds: 600, record_calls: "false", voice_mode: "auto", report_language: "en", match_dialect: "true" }[f] ?? ""));
   $("f_extraction_schema").value = JSON.stringify(a ? a.extraction_schema : {}, null, 2);
   $("f_tools").value = JSON.stringify(a ? a.tools : [], null, 2);
   $("deleteAgent").classList.toggle("hidden", !a);
@@ -318,6 +324,7 @@ $("saveAgent").onclick = async () => {
     for (const f of FIELDS) body[f] = $("f_" + f).value;
     body.max_call_seconds = Number(body.max_call_seconds);
     body.record_calls = body.record_calls === "true";
+    body.match_dialect = body.match_dialect === "true";
     body.transfer_number = body.transfer_number || null;
     body.secondary_language = body.secondary_language || null;
     body.webhook_url = body.webhook_url || null;
@@ -403,7 +410,7 @@ async function openCall(id) {
   for (const t of c.turns) chat.append(el("div", { className: "msg " + t.role }, t.text));
   box.replaceChildren(
     el("h2", {}, `Call ${c.id}`),
-    el("p", { className: "muted" }, `${c.direction} · ${c.status} · ${fmtDur(c.duration_seconds)} · billed ${money(c.billed_cents)}`),
+    el("p", { className: "muted" }, `${c.direction} · ${c.status} · ${fmtDur(c.duration_seconds)} · ${c.credits_used} credits`),
     el("h3", {}, "Summary"), el("p", {}, c.summary || "Pending…"),
     el("h3", {}, "Extracted"), el("pre", { className: "chip", style: "display:block;padding:12px;border-radius:8px;white-space:pre-wrap" }, JSON.stringify(c.extracted, null, 2)),
     el("h3", {}, "Transcript"), chat);
@@ -435,13 +442,28 @@ $("addNumber").onclick = async () => {
 
 // --- usage ---
 async function loadUsage() {
-  const u = await api("/v1/usage");
+  const [u, b] = await Promise.all([api("/v1/usage"), api("/v1/billing")]);
   if (!agents.length) agents = await api("/v1/agents");
   const name = Object.fromEntries(agents.map(a => [a.id, a.name]));
-  const stat = (k, v) => el("div", { className: "stat" }, el("div", { className: "muted" }, k), el("div", { className: "v" }, v));
-  $("stats").replaceChildren(stat("Calls", String(u.calls)), stat("Minutes", String(u.minutes)),
-    stat("Plan", u.plan), stat("Estimated bill", money(u.estimate.total_cents)));
-  $("usageRows").replaceChildren(...u.by_agent.map(r => el("tr", {}, el("td", {}, name[r.agent_id] || r.agent_id), el("td", {}, String(r.calls)), el("td", {}, String(r.minutes)))));
+  const num = (v) => Number(v).toLocaleString();
+  const perSar = b.prices.credits_per_sar;
+  const stat = (k, v) => el("div", { className: "stat" }, el("div", { className: "muted" }, tr(k)), el("div", { className: "v" }, v));
+  $("stats").replaceChildren(
+    stat("Credit balance", num(b.balance)),
+    stat("List value", `${(b.balance / perSar).toFixed(2)} SAR`),
+    stat("Used (30 days)", num(u.credits)),
+    stat("Plan", `${u.plan}${b.billing_mode === "invoice" ? " · invoiced" : ""}`));
+  $("billingNote").textContent = tr(b.billing_mode === "invoice"
+    ? "Usage is metered and invoiced monthly."
+    : "Prepaid: new calls and requests pause when the balance reaches zero. Credits expire 12 months after purchase.");
+  const productName = Object.fromEntries(b.prices.products.map(p => [p.key, p.name]));
+  $("productRows").replaceChildren(...u.by_product.map(r => el("tr", {}, el("td", {}, tr(productName[r.product] || r.product)),
+    el("td", {}, num(r.requests)), el("td", {}, r.product === "tts" ? `${num(Math.round(r.quantity * 1000))} ${tr("characters")}` : `${num(r.quantity)} ${tr(r.unit)}`), el("td", {}, num(r.credits)), el("td", {}, r.sar.toFixed(2)))));
+  $("usageRows").replaceChildren(...u.by_agent.map(r => el("tr", {}, el("td", {}, name[r.agent_id] || r.agent_id),
+    el("td", {}, String(r.calls)), el("td", {}, String(r.minutes)), el("td", {}, num(r.credits)))));
+  const day = (iso) => new Date(iso).toLocaleDateString();
+  $("grantRows").replaceChildren(...b.grants.map(g => el("tr", {}, el("td", {}, day(g.created_at)), el("td", {}, tr(g.source)),
+    el("td", {}, num(g.credits)), el("td", {}, num(g.remaining)), el("td", {}, g.amount_sar.toFixed(2)), el("td", {}, day(g.expires_at)))));
 }
 
 // --- live talk in the console ---
@@ -539,7 +561,15 @@ const AR = {
   "Prefix": "البادئة", "Created": "تاريخ الإنشاء", "Action": "الإجراء", "Target": "الهدف", "By": "بواسطة", "Revoke": "إلغاء",
   "revoked": "ملغى", "Saved.": "تم الحفظ.", "(caller interrupted)": "(قاطع المتصل)", "transferred to": "تم التحويل إلى",
   "Call ended. Analysis will appear under Calls.": "انتهت المكالمة. سيظهر التحليل في صفحة المكالمات.",
-  "Usage — last 30 days": "الاستخدام — آخر ٣٠ يوماً", "By agent": "حسب الوكيل", "Minutes": "الدقائق", "Plan": "الباقة",
+  "Usage — last 30 days": "الاستخدام — آخر ٣٠ يوماً", "Billing": "الفوترة",
+  "Billing and usage — last 30 days": "الفوترة والاستخدام — آخر ٣٠ يوماً", "By product": "حسب الخدمة", "Credit history": "سجل الرصيد",
+  "Credit balance": "الرصيد", "List value": "القيمة بسعر القائمة", "characters": "حرف", "minute": "دقيقة", "audio minute": "دقيقة صوت", "Used (30 days)": "المستخدم (٣٠ يوماً)", "Requests": "الطلبات", "Quantity": "الكمية",
+  "Credits": "الرصيد", "Added": "أُضيف", "Source": "المصدر", "Remaining": "المتبقي", "Paid (SAR)": "المدفوع (ر.س)", "Expires": "ينتهي",
+  "Product": "الخدمة", "free": "مجاني", "topup": "شحن", "adjustment": "تعديل",
+  "Usage is metered and invoiced monthly.": "يُقاس الاستخدام ويُفوتر شهرياً.",
+  "Prepaid: new calls and requests pause when the balance reaches zero. Credits expire 12 months after purchase.": "مسبق الدفع: تتوقف المكالمات والطلبات الجديدة عند نفاد الرصيد. ينتهي الرصيد بعد ١٢ شهراً من الشراء.",
+  "Voice agent (web and app)": "وكيل صوتي (ويب وتطبيقات)", "Voice agent (phone, carrier included)": "وكيل صوتي (هاتف، شامل الاتصال)",
+  "Speech-to-text, batch": "تحويل الكلام إلى نص، ملفات", "Speech-to-text, realtime": "تحويل الكلام إلى نص، مباشر", "Text-to-speech": "تحويل النص إلى كلام", "By agent": "حسب الوكيل", "Minutes": "الدقائق", "Plan": "الباقة",
   "Estimated bill": "الفاتورة التقديرية", "Keep transcripts for (days)": "الاحتفاظ بالنصوص (أيام)",
   "Redact personal data in transcripts": "إخفاء البيانات الشخصية في النصوص",
   "Revoke this key? Apps using it stop working.": "إلغاء هذا المفتاح؟ ستتوقف التطبيقات التي تستخدمه.",

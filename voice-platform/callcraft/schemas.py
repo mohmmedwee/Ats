@@ -52,6 +52,11 @@ class AgentIn(BaseModel):
     secondary_live_voice: str = ""
     voice_mode: str = Field(default="auto", pattern="^(auto|live|turn)$")
     report_language: str = Field(default="en", pattern="^(en|ar)$")
+    match_dialect: bool = Field(
+        default=True,
+        description="Arabic agents: reply in the dialect the caller speaks, with a voice "
+        "from that dialect (live mode)",
+    )
     greeting: str = Field(min_length=1, max_length=1000)
     instructions: str = Field(min_length=1, max_length=20_000)
     knowledge: str = Field(default="", max_length=200_000)
@@ -189,7 +194,7 @@ class CallOut(BaseModel):
     answered_at: datetime | None
     ended_at: datetime | None
     duration_seconds: int
-    billed_cents: int
+    credits_used: int
 
 
 class CallDetail(CallOut):

@@ -19,12 +19,15 @@ their systems by webhook.
 | **Live voice**: streaming replies spoken sentence by sentence, barge-in (caller can interrupt), in the browser and on phone calls (Twilio Media Streams) | done |
 | Turn-based phone calls (carrier speech recognition), as a fallback with no speech vendor | done |
 | Conversation engine on Claude with tools (end call, transfer, signed custom HTTP tools) | done |
-| **Company website**: bilingual EN/AR landing page with a live "talk now" demo, pricing, lead form | done |
-| Dashboard (EN/AR, right-to-left): agents, live and text test console, calls, numbers, usage, settings | done |
+| **Speech APIs**: speech-to-text (batch of any length with word timestamps; realtime streaming with partial results), text-to-speech (file or streamed), voice catalogue | done |
+| **Dialect detection** on every transcript; live agents switch to the caller's dialect and a matching voice mid-call | done |
+| **Company website**: bilingual EN/AR landing page, no-signup playground (realtime/batch STT, TTS, live agent), developer section, SAR pricing, lead form | done |
+| **SDKs**: Python (`sdk/python/callcraft_client.py`) and JavaScript (`/static/sdk/callcraft.mjs`) | done |
+| Dashboard (EN/AR, right-to-left): agents, live and text test console, calls, numbers, billing, settings | done |
 | Post-call summary, sentiment, outcome, custom field extraction; signed `call.ended` webhooks | done |
 | **Sovereign / enterprise**: self-hosted model and speech options, PII redaction (Arabic digits included), retention, API key management, audit log | done |
-| Per-second metering, plans, usage | done |
-| SSO, team roles, Stripe billing, SIP trunks, DNC scrubbing, neural VAD | roadmap |
+| **Prepaid credits in SAR**: one balance for every API, per-product rates, packs, 12-month expiry, pause at zero, overdraft settled on top-up, invoiced mode for enterprise | done |
+| Payment gateway checkout, SSO, team roles, SIP trunks, DNC scrubbing, neural VAD, diarization, voice cloning | roadmap |
 
 ## Built-in safeguards
 
@@ -120,6 +123,51 @@ The response body (text or JSON, first 4,000 characters) is what the agent sees.
 `call.ended` webhooks use the same signature; `callcraft.signing.verify` is a
 reference verifier.
 
+## Speech APIs
+
+Standalone building blocks, billed per use from the same credit balance as the agents.
+All take a normal API key (`Authorization: Bearer cc_live_...`).
+
+| Endpoint | What it does |
+|---|---|
+| `POST /v1/speech/transcriptions` | Multipart `file` (WAV; mp3/m4a/ogg/webm when ffmpeg is installed), `language` (`auto` or e.g. `ar-EG,en-US`), `word_timestamps`. Audio of any length is split at pauses into chunks of at most 30 s and recognised in parallel. Returns `text`, `language`, `dialect`, `segments`, `words`, `credits`. |
+| `POST /v1/speech/realtime` → WebSocket | Returns a 60-second ticket; connect to `ws_path`, send 16 kHz mono pcm16 (~100 ms frames). Receive `speech_started`, `partial` (about once a second while someone speaks), `final` (with dialect and word times), and `done` after you send `{"type":"stop"}`. |
+| `POST /v1/speech/synthesis` | JSON `text`, `voice`, `language`, `format` (`wav`/`pcm`), `stream`. Streaming returns raw pcm16 sentence by sentence. |
+| `GET /v1/speech/voices` | Voices of the configured provider (Azure: two per Arabic dialect, plus English). |
+
+How realtime partials work: the provider adapters are request/response, so partial
+results come from re-recognising the utterance so far about once a second; finals come
+at each pause. A provider with native streaming recognition can be plugged in behind
+the same WebSocket protocol for lower latency and cost.
+
+Dialect detection (`callcraft/dialects.py`) is a lexical classifier over the
+transcript (Saudi, Gulf, Egyptian, Levantine, Iraqi, Maghrebi, MSA). It costs nothing
+per call and is right on clear dialect markers; short or neutral sentences come back
+`msa` or `unknown`. Replace it with a trained classifier when there is labelled data.
+
+## Billing: prepaid credits
+
+Every organization has one credit balance (1 credit = 0.001 SAR at list price). Each
+product draws credits per unit: voice-agent minutes (web or phone), batch and realtime
+speech-to-text minutes, and text-to-speech per 1,000 characters (`GET /v1/prices`).
+New organizations get `CALLCRAFT_FREE_CREDITS`; packs add more, expire after 12 months,
+and are spent soonest-expiring first. At zero balance new calls and requests get HTTP
+402 (inbound calls hear a polite line); work already in flight finishes and the
+shortfall is settled from the next top-up. Enterprise organizations can be switched to
+`invoice` mode: metered the same way, never refused.
+
+Top-ups are recorded by the operator, or by the payment integration once a payment
+clears:
+
+```bash
+curl -X POST $BASE/v1/organizations/$ORG_ID/credits -H "X-Admin-Token: $ADMIN" \
+  -H "Content-Type: application/json" -d '{"plan": "growth", "reference": "payment-id"}'
+```
+
+There is no checkout yet: connecting a payment gateway (mada and card in Saudi
+Arabia) is on the roadmap. Customers see balance, usage by product and credit history
+in the dashboard's Billing tab and at `GET /v1/billing`.
+
 ## Architecture
 
 ```text
@@ -141,7 +189,9 @@ Call ends ──► after_call: structured analysis ──► signed call.ended 
 - `callcraft/llm.py` — Claude adapter (prompt caching on the persona, low effort by
   default for phone latency, refusal handling) and a fake for tests.
 - `callcraft/telephony/twilio.py` — signature validation, TwiML, REST calls.
-- `callcraft/billing.py` — plans and per-second metering.
+- `callcraft/billing.py` — credit ledger, products, packs, metering.
+- `callcraft/routers/speech.py` — speech-to-text (batch, realtime) and text-to-speech APIs.
+- `callcraft/dialects.py` — Arabic dialect identification from a transcript.
 - `callcraft/static/` — the website (`site.html`), dashboard (`index.html`), and live client; no build step.
 
 The platform runs its own short tool loop over the Messages API rather than a hosted
@@ -150,6 +200,6 @@ agent loop, because each phone turn has to come back within a couple of seconds.
 ## Tests
 
 ```bash
-uv run pytest        # 41 tests, no network: fake model and speech, mocked HTTP
+uv run pytest        # 61 tests, no network: fake model and speech, mocked HTTP
 uv run ruff check .
 ```

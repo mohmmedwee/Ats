@@ -54,10 +54,17 @@ class Settings(BaseSettings):
     # Signs live-session tokens. Required in production.
     secret_key: str = ""
 
+    # Credits granted to every new organization (see billing.py).
+    free_credits: int = 5_000
+
     # Public website
     brand_name: str = "Callcraft"
     demo_agent_id: str = ""
     demo_max_seconds: int = 180
+    # No-signup speech playground on the website (rate-limited, nothing stored).
+    playground_enabled: bool = True
+    playground_max_seconds: int = 60
+    playground_max_chars: int = 300
 
     # Outbound HTTP tools: block private/loopback targets (SSRF guard).
     allow_private_tool_urls: bool = False

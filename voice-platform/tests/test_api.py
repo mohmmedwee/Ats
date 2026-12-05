@@ -80,7 +80,7 @@ async def test_web_session_runs_engine_and_analysis(client: httpx.AsyncClient) -
 
     await asyncio.sleep(0.05)
     detail = (await client.get(f"/v1/calls/{call_id}", headers=auth(org))).json()
-    assert detail["status"] == "completed" and detail["billed_cents"] == 0
+    assert detail["status"] == "completed" and detail["credits_used"] == 0
     assert [t["role"] for t in detail["turns"]][:3] == ["agent", "caller", "agent"]
     assert detail["summary"] and detail["extracted"]["patient_name"] is None
     r = await client.post(
@@ -120,11 +120,12 @@ async def test_inbound_phone_call_end_to_end(client: httpx.AsyncClient) -> None:
     assert r.status_code == 204
     await asyncio.sleep(0.05)
     call = (await client.get(f"/v1/calls/{call_id}", headers=auth(org))).json()
-    assert call["duration_seconds"] == 125 and call["billed_cents"] == 30
+    assert call["duration_seconds"] == 125 and call["credits_used"] == 1146
     assert call["end_reason"] == "transferred"
 
     usage = (await client.get("/v1/usage", headers=auth(org))).json()
-    assert usage["calls"] == 1 and usage["estimate"]["total_cents"] == 30
+    assert usage["calls"] == 1 and usage["credits"] == 1146
+    assert usage["by_product"][0]["product"] == "phone_minute"
 
 
 async def test_unknown_number_is_rejected_politely(client: httpx.AsyncClient) -> None:

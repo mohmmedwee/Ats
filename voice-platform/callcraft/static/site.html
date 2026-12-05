@@ -81,6 +81,7 @@
   .price { font-size: 34px; font-weight: 800; letter-spacing: -.02em; margin: 6px 0; }
   .price small { font-size: 14px; color: var(--muted); font-weight: 500; }
   .card.hl { border-color: var(--accent); }
+  #plans .price { font-size: 26px; white-space: nowrap; }
   details { border-bottom: 1px solid var(--line); padding: 16px 0; } summary { cursor: pointer; font-weight: 600; }
   details p { color: var(--muted); margin: 10px 0 0; }
   form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -89,8 +90,33 @@
   .ok { color: var(--accent2); } .err { color: #ff8a80; }
   footer { border-top: 1px solid var(--line); padding: 32px 0 48px; color: var(--muted); font-size: 14px; }
   footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  .hidden { display: none !important; }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 18px; flex-wrap: wrap; }
+  .tabs button { background: none; border: 0; color: var(--muted); font: 600 15px var(--font); padding: 10px 14px;
+                 cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .tabs button.on { color: var(--ink); border-color: var(--accent); }
+  .pg { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .pg textarea, .pg select, .rowsel { background: var(--bg2); color: var(--ink); border: 1px solid var(--line);
+                 border-radius: 10px; padding: 10px 12px; font: inherit; }
+  .pg textarea { width: 100%; min-height: 130px; }
+  .muted { color: var(--muted); }
+  .sample { border: 1px dashed var(--line); border-radius: 10px; padding: 12px 14px; font-size: 19px; margin: 8px 0 14px; }
+  .out { min-height: 200px; background: var(--bg2); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; }
+  .out p { margin: 0 0 10px; font-size: 17px; } .out p.partial { color: var(--muted); font-style: italic; }
+  .words { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 14px; }
+  .words span { font-size: 12px; border: 1px solid var(--line); border-radius: 6px; padding: 2px 7px; color: var(--muted); }
+  .words b { color: var(--ink); font-weight: 500; margin-inline-end: 4px; }
+  .badge { display: inline-block; font-size: 12px; font-weight: 600; border-radius: 999px; padding: 2px 10px;
+           background: #23262e; color: var(--accent2); margin-inline-end: 6px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 12px 0; }
+  label.consent { font-size: 13px; color: var(--muted); display: flex; gap: 8px; align-items: flex-start; }
+  pre.code { direction: ltr; text-align: left; background: #0a0b0d; border: 1px solid var(--line); border-radius: 12px;
+             padding: 18px; overflow: auto; font: 13px/1.6 ui-monospace, Menlo, Consolas, monospace; color: #d8d5cc; margin: 0; }
+  table.rates { width: 100%; border-collapse: collapse; margin-top: 20px; font-size: 15px; }
+  table.rates td, table.rates th { padding: 11px 10px; border-bottom: 1px solid var(--line); text-align: start; }
+  table.rates th { color: var(--muted); font-weight: 600; } table.rates td.num { font-variant-numeric: tabular-nums; }
   @media (max-width: 860px) {
-    .hero, .split, .grid, .steps, form { grid-template-columns: 1fr; }
+    .hero, .split, .grid, .steps, form, .pg { grid-template-columns: 1fr !important; }
     nav.top .links { display: none; }
   }
 </style>
@@ -99,9 +125,11 @@
 <nav class="top"><div class="wrap">
   <a class="brand" href="#"><i></i><span data-brand>Callcraft</span></a>
   <div class="links">
+    <a href="#try" data-t="nav_try">Try it</a>
     <a href="#product" data-t="nav_product">Product</a>
     <a href="#arabic" data-t="nav_arabic">Arabic</a>
     <a href="#enterprise" data-t="nav_enterprise">Enterprise</a>
+    <a href="#developers" data-t="nav_dev">Developers</a>
     <a href="#pricing" data-t="nav_pricing">Pricing</a>
     <a href="#contact" data-t="nav_contact">Contact</a>
   </div>
@@ -116,7 +144,7 @@
     <p class="lede" data-t="lede">Answer every call, book appointments, qualify leads and resolve requests around the clock, in Arabic dialects and English, in a real conversation callers can interrupt.</p>
     <div class="cta">
       <a class="btn primary" href="#contact" data-t="cta_demo">Book a demo</a>
-      <a class="btn ghost" href="#product" data-t="cta_how">How it works</a>
+      <a class="btn ghost" href="#try" data-t="cta_try">Try the speech APIs</a>
     </div>
   </div>
   <div class="demo" id="demo">
@@ -126,6 +154,47 @@
     <small data-t="demo_note">Uses your microphone. You are speaking with an AI. Demo calls are limited to a few minutes.</small>
   </div>
 </header>
+
+<section id="try"><div class="wrap">
+  <h2 data-t="try_h">Try it now. No account needed.</h2>
+  <p class="sub" data-t="try_sub">Speak in any Arabic dialect or in English and watch it transcribed live, hear our voices, or talk to an agent.</p>
+  <div class="tabs" id="tabs">
+    <button data-tab="stt" class="on" data-t="tab_stt">Speech to text</button>
+    <button data-tab="tts" data-t="tab_tts">Text to speech</button>
+    <button data-tab="agent" data-t="tab_agent">Voice agent</button>
+  </div>
+  <div class="pane" id="pane_stt"><div class="pg">
+    <div class="card">
+      <div class="row">
+        <select class="rowsel" id="sttMode"><option value="realtime" data-t="mode_rt">Realtime</option><option value="batch" data-t="mode_batch">Record, then transcribe</option></select>
+        <select class="rowsel" id="sttLang"></select>
+      </div>
+      <div class="muted" data-t="sample_hint">Read this aloud, or say anything you like:</div>
+      <div class="sample" dir="rtl" lang="ar">أبغى أحجز موعد يوم الأحد الساعة عشرة الصبح، لو سمحت.</div>
+      <label class="consent"><input type="checkbox" id="consent"> <span data-t="consent">I agree that my recording is processed to produce the transcript. Audio and text are not stored.</span></label>
+      <div class="row">
+        <button class="btn primary" id="recBtn" data-t="rec_start">Record</button>
+        <label class="btn ghost" for="upload" data-t="upload">Upload a file</label><input type="file" id="upload" accept="audio/*" hidden>
+      </div>
+      <small class="muted" id="sttStatus"></small>
+    </div>
+    <div class="out" id="sttOut" aria-live="polite"><span class="muted" data-t="stt_empty">Your transcript appears here, with the dialect we detect.</span></div>
+  </div></div>
+  <div class="pane hidden" id="pane_tts"><div class="pg">
+    <div class="card">
+      <textarea id="ttsText" maxlength="300" dir="auto">أهلاً وسهلاً! وصلت طلبيتك، والمندوب بيوصلك خلال ساعة إن شاء الله.</textarea>
+      <div class="row"><select class="rowsel" id="ttsVoice"></select><button class="btn primary" id="ttsBtn" data-t="speak">Speak</button></div>
+      <small class="muted" id="ttsStatus"></small>
+    </div>
+    <div class="out"><audio id="ttsAudio" controls style="width:100%"></audio>
+      <p class="muted" style="font-size:14px;margin-top:14px" data-t="tts_note">Voices for Saudi, Gulf, Egyptian, Levantine, Iraqi and Maghrebi Arabic, and English. Up to 300 characters here; the API takes long texts and streams them.</p></div>
+  </div></div>
+  <div class="pane hidden" id="pane_agent">
+    <div class="card"><h3 data-t="agent_h">Talk to a live agent</h3>
+      <p data-t="agent_p">Our demo agent answers in the dialect you speak, and you can interrupt it at any time, like a real call.</p>
+      <div class="row"><button class="btn primary" id="toOrb" data-t="agent_go">Start talking</button></div></div>
+  </div>
+</div></section>
 
 <section id="product"><div class="wrap">
   <h2 data-t="feat_h">One platform, every conversation</h2>
@@ -188,10 +257,26 @@
   </div>
 </div></section>
 
+<section id="developers"><div class="wrap">
+  <h2 data-t="dev_h">Built for developers</h2>
+  <p class="sub" data-t="dev_sub">Three APIs on one platform, with one key and one balance. Use the building blocks, or the complete agent.</p>
+  <div class="grid">
+    <div class="card"><div class="ico">⌁</div><h3 data-t="api1_h">Speech-to-text</h3><p data-t="api1_p">Transcribe recordings of any length with word timestamps, or stream audio and get partial results as people speak. Every result says which Arabic dialect it heard.</p></div>
+    <div class="card"><div class="ico">◉</div><h3 data-t="api2_h">Text-to-speech</h3><p data-t="api2_p">Natural voices for each dialect and for English. Get a file, or stream audio sentence by sentence for the lowest wait.</p></div>
+    <div class="card"><div class="ico">☎</div><h3 data-t="api3_h">Voice agents</h3><p data-t="api3_p">Complete agents that listen, think, act and speak, on phone lines and in your app, with call analysis and webhooks.</p></div>
+  </div>
+  <div class="tabs" id="codeTabs" style="margin-top:32px">
+    <button data-code="curl" class="on">cURL</button><button data-code="py">Python</button><button data-code="js">JavaScript</button>
+  </div>
+  <pre class="code" id="code"></pre>
+  <p class="muted" style="margin-top:14px"><a href="/docs" data-t="api_ref">API reference</a> · <a href="/static/sdk/callcraft.mjs" data-t="js_sdk">JavaScript SDK</a></p>
+</div></section>
+
 <section id="pricing"><div class="wrap">
-  <h2 data-t="pr_h">Simple usage pricing</h2>
-  <p class="sub" data-t="pr_sub">Billed per second. Testing in the browser is free.</p>
-  <div class="grid" id="plans" style="grid-template-columns:repeat(4,1fr)"></div>
+  <h2 data-t="pr_h">Pay as you go, in riyals</h2>
+  <p class="sub" data-t="pr_sub">Buy credits, use them on any API. Bigger packs cost less per credit. Credits last 12 months, and testing in the browser is free.</p>
+  <div class="grid" id="plans" style="grid-template-columns:repeat(5,1fr)"></div>
+  <table class="rates" id="rates"></table>
 </div></section>
 
 <section id="faq"><div class="wrap" style="max-width:820px">
@@ -200,6 +285,8 @@
   <details><summary data-t="q2">Can callers interrupt it?</summary><p data-t="a2">Yes. In live mode the agent stops speaking as soon as the caller talks, and knows what part of its answer was actually heard.</p></details>
   <details><summary data-t="q3">Can we keep all data in our country?</summary><p data-t="a3">Yes. You can choose in-region providers or run the whole platform on your own infrastructure with self-hosted models.</p></details>
   <details><summary data-t="q4">What happens when it can't help?</summary><p data-t="a4">It says so honestly and transfers the caller to your team, with a summary of the call.</p></details>
+  <details><summary data-t="q5">Does it detect which dialect someone is speaking?</summary><p data-t="a5">Yes. Every transcript reports the dialect it heard, and agents set to follow the caller switch to that dialect and to a matching voice mid-call.</p></details>
+  <details><summary data-t="q6">How do credits work?</summary><p data-t="a6">One balance covers every API. Each use draws credits at the listed rate, credits stay valid for 12 months, and when the balance runs out new requests pause until you top up. Enterprise customers can be invoiced monthly instead.</p></details>
 </div></section>
 
 <section id="contact"><div class="wrap split">
@@ -223,11 +310,35 @@
 </div></footer>
 
 <script type="module">
-import { LiveCall } from "/static/live.js";
+import { LiveCall, MicRecorder, pcmToWav } from "/static/live.js";
 
 const T = {
   en: {
     nav_product: "Product", nav_arabic: "Arabic", nav_enterprise: "Enterprise", nav_pricing: "Pricing", nav_contact: "Contact",
+    nav_try: "Try it", nav_dev: "Developers", cta_try: "Try the speech APIs",
+    try_h: "Try it now. No account needed.", try_sub: "Speak in any Arabic dialect or in English and watch it transcribed live, hear our voices, or talk to an agent.",
+    tab_stt: "Speech to text", tab_tts: "Text to speech", tab_agent: "Voice agent",
+    mode_rt: "Realtime", mode_batch: "Record, then transcribe", lang_auto: "Detect automatically",
+    sample_hint: "Read this aloud, or say anything you like:",
+    consent: "I agree that my recording is processed to produce the transcript. Audio and text are not stored.",
+    need_consent: "Please tick the consent box first.", rec_start: "Record", rec_stop: "Stop", upload: "Upload a file",
+    stt_empty: "Your transcript appears here, with the dialect we detect.", stt_listening: "Listening… speak now.",
+    stt_working: "Transcribing…", stt_err: "Something went wrong. Please try again.", stt_limit: "Too many tries from your network. Please try again later.",
+    stt_nothing: "We did not catch any speech. Try again a little closer to the microphone.", dialect: "Dialect", language: "Language",
+    speak: "Speak", tts_working: "Generating…",
+    tts_note: "Voices for Saudi, Gulf, Egyptian, Levantine, Iraqi and Maghrebi Arabic, and English. Up to 300 characters here; the API takes long texts and streams them.",
+    agent_h: "Talk to a live agent", agent_p: "Our demo agent answers in the dialect you speak, and you can interrupt it at any time, like a real call.", agent_go: "Start talking",
+    dev_h: "Built for developers", dev_sub: "Three APIs on one platform, with one key and one balance. Use the building blocks, or the complete agent.",
+    api1_h: "Speech-to-text", api1_p: "Transcribe recordings of any length with word timestamps, or stream audio and get partial results as people speak. Every result says which Arabic dialect it heard.",
+    api2_h: "Text-to-speech", api2_p: "Natural voices for each dialect and for English. Get a file, or stream audio sentence by sentence for the lowest wait.",
+    api3_h: "Voice agents", api3_p: "Complete agents that listen, think, act and speak, on phone lines and in your app, with call analysis and webhooks.",
+    api_ref: "API reference", js_sdk: "JavaScript SDK",
+    q5: "Does it detect which dialect someone is speaking?", a5: "Yes. Every transcript reports the dialect it heard, and agents set to follow the caller switch to that dialect and to a matching voice mid-call.",
+    q6: "How do credits work?", a6: "One balance covers every API. Each use draws credits at the listed rate, credits stay valid for 12 months, and when the balance runs out new requests pause until you top up. Enterprise customers can be invoiced monthly instead.",
+    sar: "SAR", credits: "credits", free_pack: "Free", one_time: "one-time", product: "Product", unit: "Unit", list_price: "List price",
+    best_price: "On the largest pack", contact_sales: "Talk to sales", invoiced: "Monthly invoicing, volume rates, private deployment",
+    p_agent_minute: "Voice agent, web and app", p_phone_minute: "Voice agent, phone (carrier included)", p_stt_batch: "Speech-to-text, batch",
+    p_stt_realtime: "Speech-to-text, realtime", p_tts: "Text-to-speech", u_minute: "per minute", u_audio_minute: "per audio minute", u_chars: "per 1,000 characters",
     signin: "Sign in", eyebrow: "AI voice agents for phone and web",
     h1: "Voice agents that speak <em>your customers' language</em>",
     lede: "Answer every call, book appointments, qualify leads and resolve requests around the clock, in Arabic dialects and English, in a real conversation callers can interrupt.",
@@ -263,7 +374,7 @@ const T = {
     c1: "Audit log of every configuration change and outbound call", c2: "Automatic redaction of phone numbers, IDs, IBANs and emails",
     c3: "Retention windows per organisation, enforced automatically", c4: "Callers always told they are speaking with an AI",
     c5: "Consent checks and calling hours enforced for outbound calls", c6: "Scoped API keys you can rotate and revoke",
-    pr_h: "Simple usage pricing", pr_sub: "Billed per second. Testing in the browser is free.",
+    pr_h: "Pay as you go, in riyals", pr_sub: "Buy credits, use them on any API. Bigger packs cost less per credit. Credits last 12 months, and testing in the browser is free.",
     per_min: "/ min", per_month: "/ month", included: "minutes included", custom: "Custom", concurrent: "concurrent calls", payg: "No monthly fee",
     faq_h: "Questions",
     q1: "Does it understand dialects, or only formal Arabic?", a1: "Agents are configured per dialect (Saudi, Gulf, Egyptian, Levantine, Moroccan and more) and answer in natural spoken style. They also switch to English when callers do.",
@@ -278,6 +389,30 @@ const T = {
   },
   ar: {
     nav_product: "المنتج", nav_arabic: "العربية", nav_enterprise: "للمؤسسات", nav_pricing: "الأسعار", nav_contact: "تواصل معنا",
+    nav_try: "جرّب", nav_dev: "للمطورين", cta_try: "جرّب واجهات الصوت",
+    try_h: "جرّبه الآن، بدون حساب.", try_sub: "تكلّم بأي لهجة عربية أو بالإنجليزية وشاهد كلامك يتحول لنص مباشرة، أو استمع لأصواتنا، أو تحدث مع وكيل.",
+    tab_stt: "تحويل الكلام إلى نص", tab_tts: "تحويل النص إلى كلام", tab_agent: "الوكيل الصوتي",
+    mode_rt: "مباشر", mode_batch: "سجّل ثم حوّل", lang_auto: "اكتشاف تلقائي",
+    sample_hint: "اقرأ هذه الجملة بصوت عالٍ، أو قل أي شيء:",
+    consent: "أوافق على معالجة تسجيلي لإنتاج النص. لا يتم حفظ الصوت أو النص.",
+    need_consent: "فضلاً وافق على المعالجة أولاً.", rec_start: "سجّل", rec_stop: "إيقاف", upload: "ارفع ملفاً",
+    stt_empty: "سيظهر النص هنا، مع اللهجة التي نكتشفها.", stt_listening: "أسمعك… تكلّم الآن.",
+    stt_working: "جارٍ التحويل…", stt_err: "حدث خطأ. حاول مرة أخرى.", stt_limit: "محاولات كثيرة من شبكتك. حاول لاحقاً.",
+    stt_nothing: "لم نلتقط كلاماً. حاول مرة أخرى وأنت أقرب من الميكروفون.", dialect: "اللهجة", language: "اللغة",
+    speak: "استمع", tts_working: "جارٍ التوليد…",
+    tts_note: "أصوات باللهجات السعودية والخليجية والمصرية والشامية والعراقية والمغاربية، وبالإنجليزية. حتى ٣٠٠ حرف هنا؛ والواجهة البرمجية تقبل النصوص الطويلة وتبثها.",
+    agent_h: "تحدث مع وكيل مباشر", agent_p: "وكيلنا التجريبي يرد عليك بلهجتك، وتقدر تقاطعه في أي لحظة، مثل المكالمة الحقيقية.", agent_go: "ابدأ الحديث",
+    dev_h: "مصمم للمطورين", dev_sub: "ثلاث واجهات برمجية على منصة واحدة، بمفتاح واحد ورصيد واحد. استخدم المكونات، أو الوكيل الكامل.",
+    api1_h: "تحويل الكلام إلى نص", api1_p: "حوّل التسجيلات بأي طول مع توقيت كل كلمة، أو بث الصوت واستلم النتائج الجزئية أثناء الكلام. كل نتيجة تذكر اللهجة العربية المسموعة.",
+    api2_h: "تحويل النص إلى كلام", api2_p: "أصوات طبيعية لكل لهجة وللإنجليزية. استلم ملفاً، أو بث الصوت جملة بجملة لأقل انتظار.",
+    api3_h: "الوكلاء الصوتيون", api3_p: "وكلاء متكاملون يسمعون ويفكرون وينفذون ويتكلمون، على خطوط الهاتف وفي تطبيقك، مع تحليل المكالمات والإشعارات.",
+    api_ref: "مرجع الواجهة البرمجية", js_sdk: "مكتبة جافاسكربت",
+    q5: "هل يكتشف اللهجة التي يتكلم بها الشخص؟", a5: "نعم. كل نص يذكر اللهجة المسموعة، والوكلاء المضبوطون على متابعة المتصل يتحولون إلى لهجته وإلى صوت مناسب أثناء المكالمة.",
+    q6: "كيف تعمل الأرصدة؟", a6: "رصيد واحد لكل الواجهات. كل استخدام يُخصم بالسعر المعلن، والرصيد صالح ١٢ شهراً، وعند نفاده تتوقف الطلبات الجديدة حتى تعيد الشحن. ويمكن للمؤسسات الفوترة الشهرية بدلاً من ذلك.",
+    sar: "ر.س", credits: "رصيد", free_pack: "مجاناً", one_time: "مرة واحدة", product: "الخدمة", unit: "الوحدة", list_price: "السعر",
+    best_price: "مع أكبر باقة", contact_sales: "تواصل مع المبيعات", invoiced: "فوترة شهرية، أسعار للكميات، نشر خاص",
+    p_agent_minute: "وكيل صوتي، ويب وتطبيقات", p_phone_minute: "وكيل صوتي، هاتف (شامل الاتصال)", p_stt_batch: "تحويل الكلام إلى نص، ملفات",
+    p_stt_realtime: "تحويل الكلام إلى نص، مباشر", p_tts: "تحويل النص إلى كلام", u_minute: "لكل دقيقة", u_audio_minute: "لكل دقيقة صوت", u_chars: "لكل ١٠٠٠ حرف",
     signin: "تسجيل الدخول", eyebrow: "وكلاء صوتيون بالذكاء الاصطناعي للهاتف والويب",
     h1: "وكلاء صوتيون يتكلمون <em>بلغة عملائك</em>",
     lede: "رُد على كل مكالمة، واحجز المواعيد، وأهّل العملاء المحتملين، وأنجز الطلبات على مدار الساعة، باللهجات العربية والإنجليزية، في محادثة حقيقية يقدر المتصل يقاطعها.",
@@ -313,7 +448,7 @@ const T = {
     c1: "سجل تدقيق لكل تغيير في الإعدادات وكل مكالمة صادرة", c2: "إخفاء تلقائي لأرقام الهواتف والهويات والآيبان والبريد",
     c3: "مدة احتفاظ بالبيانات لكل منشأة، تُطبَّق تلقائياً", c4: "المتصل يُبلَّغ دائماً أنه يتحدث مع ذكاء اصطناعي",
     c5: "التحقق من الموافقة وأوقات الاتصال للمكالمات الصادرة", c6: "مفاتيح وصول يمكنك تدويرها وإلغاؤها",
-    pr_h: "تسعير بسيط حسب الاستخدام", pr_sub: "الفوترة بالثانية. التجربة في المتصفح مجانية.",
+    pr_h: "ادفع حسب استخدامك، بالريال", pr_sub: "اشترِ رصيداً واستخدمه في أي واجهة. الباقات الأكبر أرخص لكل وحدة. الرصيد صالح ١٢ شهراً، والتجربة في المتصفح مجانية.",
     per_min: "/ دقيقة", per_month: "/ شهرياً", included: "دقيقة مشمولة", custom: "حسب الطلب", concurrent: "مكالمة متزامنة", payg: "بدون رسوم شهرية",
     faq_h: "أسئلة شائعة",
     q1: "هل يفهم اللهجات أم الفصحى فقط؟", a1: "يُضبط كل وكيل على لهجة (سعودية، خليجية، مصرية، شامية، مغربية وغيرها) ويرد بأسلوب كلام طبيعي، ويتحول للإنجليزية إذا تكلم المتصل بها.",
@@ -329,7 +464,7 @@ const T = {
 };
 
 let L = localStorage.getItem("site_lang") || (navigator.language.startsWith("ar") ? "ar" : "en");
-let config = { plans: [], demo_available: false, brand: "Callcraft" };
+let config = { prices: { plans: [], products: [] }, demo_available: false, brand: "Callcraft" };
 const t = (k) => T[L][k] ?? T.en[k] ?? k;
 const $ = (id) => document.getElementById(id);
 
@@ -343,29 +478,203 @@ function render() {
   document.querySelectorAll("[data-brand]").forEach((n) => (n.textContent = config.brand));
   $("dialects").replaceChildren(...t("dialects").map((d) => Object.assign(document.createElement("span"), { textContent: d })));
   renderPlans();
+  renderLangOptions();
+  renderCode();
+  if (!rec) $("recBtn").textContent = t("rec_start");
   setOrb(call?.active ? "live" : "idle");
 }
 
+const DIALECT_NAMES = {
+  saudi: ["Saudi", "سعودية"], gulf: ["Gulf", "خليجية"], egyptian: ["Egyptian", "مصرية"], levantine: ["Levantine", "شامية"],
+  iraqi: ["Iraqi", "عراقية"], maghrebi: ["Maghrebi", "مغاربية"], msa: ["Modern Standard", "فصحى"],
+};
+const LOCALES = [["ar-SA", "السعودية"], ["ar-AE", "الإمارات"], ["ar-KW", "الكويت"], ["ar-QA", "قطر"], ["ar-BH", "البحرين"],
+  ["ar-OM", "عُمان"], ["ar-EG", "مصر"], ["ar-JO", "الأردن"], ["ar-LB", "لبنان"], ["ar-SY", "سوريا"], ["ar-IQ", "العراق"],
+  ["ar-MA", "المغرب"], ["en-US", "English (US)"], ["en-GB", "English (UK)"]];
+const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
+const fmt = (v) => v.toLocaleString(L === "ar" ? "ar-SA" : "en-US");
+const sar = (v) => `${v.toLocaleString(L === "ar" ? "ar-SA" : "en-US", { maximumFractionDigits: 3 })} ${t("sar")}`;
+
 function renderPlans() {
-  const names = { starter: ["Starter", "البداية"], growth: ["Growth", "النمو"], scale: ["Scale", "التوسع"], enterprise: ["Enterprise", "المؤسسات"] };
-  $("plans").replaceChildren(...config.plans.map((p) => {
-    const c = document.createElement("div");
-    c.className = "card" + (p.key === "growth" ? " hl" : "");
+  const names = { free: ["Free", "مجاني"], starter: ["Starter", "البداية"], growth: ["Growth", "النمو"], scale: ["Scale", "التوسع"], enterprise: ["Enterprise", "المؤسسات"] };
+  const { plans = [], products = [] } = config.prices || {};
+  $("plans").replaceChildren(...plans.map((p) => {
     const name = names[p.key]?.[L === "ar" ? 1 : 0] ?? p.name;
-    const main = p.key === "enterprise" ? t("custom")
-      : p.monthly_fee_cents ? `$${(p.monthly_fee_cents / 100).toLocaleString()}<small> ${t("per_month")}</small>`
-      : `$${(p.cents_per_minute / 100).toFixed(2)}<small> ${t("per_min")}</small>`;
-    const lines = [
-      p.included_minutes ? `${p.included_minutes.toLocaleString()} ${t("included")}` : (p.key === "starter" ? t("payg") : ""),
-      p.monthly_fee_cents ? `$${(p.cents_per_minute / 100).toFixed(2)} ${t("per_min")}` : "",
-      `${p.concurrent_calls} ${t("concurrent")}`,
-    ].filter(Boolean);
-    c.innerHTML = `<h3></h3><div class="price">${main}</div><ul class="checks"></ul>`;
-    c.querySelector("h3").textContent = name;
-    c.querySelector("ul").replaceChildren(...lines.map((l) => Object.assign(document.createElement("li"), { textContent: l })));
-    return c;
+    const main = p.invoiced ? t("custom") : p.price_sar ? sar(p.price_sar) : t("free_pack");
+    const lines = p.invoiced ? [t("invoiced")] : [
+      `${fmt(p.credits)} ${t("credits")}` + (p.price_sar ? "" : ` (${t("one_time")})`),
+      `${fmt(p.concurrent_calls)} ${t("concurrent")}`,
+    ];
+    return el("div", { className: "card" + (p.key === "growth" ? " hl" : "") },
+      el("h3", { textContent: name }), el("div", { className: "price", textContent: main }),
+      el("ul", { className: "checks" }, ...lines.map((l) => el("li", { textContent: l }))));
   }));
+  const paid = plans.filter((p) => p.price_sar > 0);
+  const best = paid.length ? Math.min(...paid.map((p) => p.price_sar / p.credits)) : 0;
+  const unitKey = { "minute": "u_minute", "audio minute": "u_audio_minute", "1,000 characters": "u_chars" };
+  $("rates").replaceChildren(
+    el("tr", {}, el("th", { textContent: t("product") }), el("th", { textContent: t("unit") }),
+       el("th", { textContent: t("list_price") }), el("th", { textContent: t("best_price") })),
+    ...products.map((p) => el("tr", {},
+      el("td", { textContent: t("p_" + p.key) }), el("td", { textContent: t(unitKey[p.unit] ?? p.unit) }),
+      el("td", { className: "num", textContent: sar(p.credits_per_unit / config.prices.credits_per_sar) }),
+      el("td", { className: "num", textContent: best ? sar(+(p.credits_per_unit * best).toFixed(3)) : "—" }))));
 }
+
+// --- playground: tabs ---
+document.querySelectorAll("#tabs button").forEach((b) => b.onclick = () => {
+  document.querySelectorAll("#tabs button").forEach((x) => x.classList.toggle("on", x === b));
+  for (const k of ["stt", "tts", "agent"]) $("pane_" + k).classList.toggle("hidden", k !== b.dataset.tab);
+});
+$("toOrb").onclick = () => { scrollTo({ top: 0, behavior: "smooth" }); $("orb").click(); };
+
+function renderLangOptions() {
+  const cur = $("sttLang").value || "auto";
+  $("sttLang").replaceChildren(el("option", { value: "auto", textContent: t("lang_auto") }),
+    ...LOCALES.map(([v, n]) => el("option", { value: v.startsWith("ar") ? `${v},en-US` : v, textContent: n })));
+  $("sttLang").value = cur;
+}
+
+// --- playground: speech to text ---
+let rec = null, sttWs = null, sttTimer = null;
+const sttStatus = (k) => ($("sttStatus").textContent = k ? t(k) : "");
+function dialectBadges(r) {
+  const out = [el("span", { className: "badge", textContent: `${t("language")}: ${r.language}` })];
+  if (r.dialect && r.dialect.dialect !== "unknown") {
+    const n = DIALECT_NAMES[r.dialect.dialect]?.[L === "ar" ? 1 : 0] ?? r.dialect.label;
+    out.push(el("span", { className: "badge", textContent: `${t("dialect")}: ${n}` }));
+  }
+  return el("div", {}, ...out);
+}
+function wordChips(words) {
+  return el("div", { className: "words", dir: "auto" }, ...(words || []).map((w) =>
+    el("span", {}, el("b", { textContent: w.text }), `${w.start.toFixed(1)}–${w.end.toFixed(1)}s`)));
+}
+function clearOut() { $("sttOut").replaceChildren(); }
+function addFinal(r) {
+  $("sttOut").querySelector("p.partial")?.remove();
+  $("sttOut").append(el("p", { dir: "auto", textContent: r.text }), dialectBadges(r), wordChips(r.words));
+}
+function setPartial(text) {
+  let p = $("sttOut").querySelector("p.partial");
+  if (!p) { p = el("p", { className: "partial", dir: "auto" }); $("sttOut").append(p); }
+  p.textContent = text;
+}
+async function upload(blob, name) {
+  sttStatus("stt_working");
+  const fd = new FormData();
+  fd.append("file", blob, name); fd.append("language", $("sttLang").value); fd.append("consent", "true");
+  const r = await fetch("/public/playground/transcribe", { method: "POST", body: fd });
+  if (!r.ok) { sttStatus(r.status === 429 ? "stt_limit" : null); if (r.status !== 429) $("sttStatus").textContent = (await r.json()).detail ?? t("stt_err"); return; }
+  const body = await r.json();
+  clearOut();
+  if (!body.text) { sttStatus("stt_nothing"); return; }
+  addFinal(body); sttStatus(null);
+}
+function stopRecording() {
+  clearTimeout(sttTimer);
+  if (!rec) return;
+  const pcm = rec.stop(); rec = null;
+  $("recBtn").textContent = t("rec_start");
+  if (sttWs) { if (sttWs.readyState === 1) sttWs.send(JSON.stringify({ type: "stop" })); sttStatus("stt_working"); }
+  else upload(pcmToWav(pcm), "recording.wav");
+}
+$("recBtn").onclick = async () => {
+  if (rec) return stopRecording();
+  if (!$("consent").checked) return sttStatus("need_consent");
+  clearOut(); sttWs = null;
+  try {
+    if ($("sttMode").value === "realtime") {
+      const r = await fetch(`/public/playground/realtime?consent=true&language=${encodeURIComponent($("sttLang").value)}`, { method: "POST" });
+      if (!r.ok) return sttStatus(r.status === 429 ? "stt_limit" : "stt_err");
+      const ticket = await r.json();
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      sttWs = new WebSocket(`${proto}//${location.host}${ticket.ws_path}`);
+      sttWs.binaryType = "arraybuffer";
+      sttWs.onmessage = (m) => {
+        const e = JSON.parse(m.data);
+        if (e.type === "partial") setPartial(e.text);
+        if (e.type === "final") addFinal(e);
+        if (e.type === "done") { sttStatus($("sttOut").childElementCount ? null : "stt_nothing"); sttWs.close(); sttWs = null; }
+      };
+      sttWs.onclose = () => { if (rec) stopRecording(); };
+      await new Promise((ok, fail) => { sttWs.onopen = ok; sttWs.onerror = fail; });
+    }
+    rec = new MicRecorder({ onChunk: (buf) => sttWs?.readyState === 1 && sttWs.send(buf) });
+    await rec.start();
+    $("recBtn").textContent = t("rec_stop"); sttStatus("stt_listening");
+    sttTimer = setTimeout(stopRecording, (config.playground_max_seconds || 60) * 1000);
+  } catch (err) {
+    rec = null; sttStatus(err.name === "NotAllowedError" ? "demo_mic" : "stt_err");
+  }
+};
+$("upload").onchange = (ev) => {
+  const f = ev.target.files[0]; ev.target.value = "";
+  if (!f) return;
+  if (!$("consent").checked) return sttStatus("need_consent");
+  clearOut(); upload(f, f.name);
+};
+
+// --- playground: text to speech ---
+fetch("/public/voices").then((r) => r.json()).then((voices) => {
+  $("ttsVoice").replaceChildren(...voices.map((v) => el("option", { value: v.id, textContent: v.id === "default" ? v.dialect : `${v.dialect} · ${v.id.split("-")[2].replace("Neural", "")}` })));
+}).catch(() => {});
+$("ttsBtn").onclick = async () => {
+  $("ttsStatus").textContent = t("tts_working");
+  const voice = $("ttsVoice").value;
+  const r = await fetch("/public/playground/synthesize", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text: $("ttsText").value, voice: voice === "default" ? "" : voice }) });
+  if (!r.ok) { $("ttsStatus").textContent = r.status === 429 ? t("stt_limit") : t("stt_err"); return; }
+  $("ttsAudio").src = URL.createObjectURL(await r.blob());
+  $("ttsAudio").play().catch(() => {});
+  $("ttsStatus").textContent = "";
+};
+
+// --- developers ---
+const CODE = {
+  curl: (b) => `# Transcribe a recording (any length), with word timestamps
+curl ${b}/v1/speech/transcriptions \\
+  -H "Authorization: Bearer $API_KEY" \\
+  -F file=@call.wav -F language=auto -F word_timestamps=true
+
+# Speak text with a Saudi voice
+curl ${b}/v1/speech/synthesis \\
+  -H "Authorization: Bearer $API_KEY" -H "Content-Type: application/json" \\
+  -d '{"text": "هلا والله، كيف أقدر أخدمك؟", "voice": "ar-SA-ZariyahNeural"}' \\
+  -o hello.wav`,
+  py: (b) => `from callcraft_client import Client   # sdk/python/callcraft_client.py
+
+client = Client(api_key="...", base_url="${b}")
+
+result = client.transcribe("call.wav", language="auto", word_timestamps=True)
+print(result["text"], result["dialect"])   # e.g. {'dialect': 'egyptian', ...}
+
+audio = client.synthesize("هلا والله، كيف أقدر أخدمك؟", voice="ar-SA-ZariyahNeural")
+open("hello.wav", "wb").write(audio)
+
+# Realtime: stream 16 kHz pcm16 and read partial and final results
+for event in client.stream_transcribe(chunks_of_pcm, language="ar-EG,en-US"):
+    print(event["type"], event.get("text"))`,
+  js: (b) => `import { Client } from "${b}/static/sdk/callcraft.mjs";
+
+const client = new Client({ apiKey: "...", baseUrl: "${b}" });
+
+const result = await client.transcribe(file, { language: "auto", wordTimestamps: true });
+console.log(result.text, result.dialect);
+
+const wav = await client.synthesize("هلا والله، كيف أقدر أخدمك؟", { voice: "ar-SA-ZariyahNeural" });
+
+const rt = await client.realtime({ language: "auto", onEvent: (e) => console.log(e.type, e.text) });
+rt.send(pcm16Chunk);   // ArrayBuffer of 16 kHz mono pcm16
+await rt.stop();`,
+};
+let codeKind = "curl";
+function renderCode() { $("code").textContent = CODE[codeKind](location.origin); }
+document.querySelectorAll("#codeTabs button").forEach((b) => b.onclick = () => {
+  codeKind = b.dataset.code;
+  document.querySelectorAll("#codeTabs button").forEach((x) => x.classList.toggle("on", x === b));
+  renderCode();
+});
 
 // --- live demo ---
 let call = null;

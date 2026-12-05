@@ -238,3 +238,23 @@ async def test_barge_in_clears_audio_and_tells_model(tmp_path: Path) -> None:
             assert "interrupted you" in c.llm_messages[2]["content"]
             assert c.llm_messages[2]["content"].endswith("wait")
         await live.end()
+
+
+def test_live_agent_follows_the_callers_dialect(live_app) -> None:  # type: ignore[no-untyped-def]
+    client, h, agent, stt, tts = live_app
+    saudi = {**AGENT, "language": "ar-SA", "greeting": "هلا والله، كيف أقدر أخدمك؟"}
+    client.put(f"/v1/agents/{agent['id']}", json=saudi, headers=h)
+    stt.script[:] = ["عايز أحجز ميعاد النهارده لو سمحت", "مع السلامة"]
+    ticket = client.post(f"/v1/agents/{agent['id']}/live", headers=h).json()
+    with client.websocket_connect(ticket["ws_path"]) as ws:
+        read_until(ws, "agent")
+        time.sleep(0.15)
+        for f in frames(SPEECH):
+            ws.send_bytes(f)
+        dialect, _ = read_until(ws, "dialect")
+        assert dialect["dialect"] == "egyptian" and dialect["locale"] == "ar-EG"
+        read_until(ws, "agent")
+        ws.send_text(json.dumps({"type": "end"}))
+    greeting_lang = tts.said[0][1]
+    reply_langs = {lang for _text, lang in tts.said[1:]}
+    assert greeting_lang == "ar-SA" and reply_langs == {"ar-EG"}

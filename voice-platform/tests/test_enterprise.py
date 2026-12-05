@@ -82,7 +82,11 @@ async def test_retention_purges_old_transcripts(client: httpx.AsyncClient) -> No
 
 async def test_public_site_endpoints(client: httpx.AsyncClient) -> None:
     cfg = (await client.get("/public/config")).json()
-    assert cfg["brand"] == "Callcraft" and not cfg["demo_available"] and len(cfg["plans"]) == 4
+    assert (
+        cfg["brand"] == "Callcraft"
+        and not cfg["demo_available"]
+        and cfg["prices"]["currency"] == "SAR"
+    )
     assert (await client.post("/public/demo/live")).status_code == 404
     lead = {"name": "سارة", "email": "sara@example.com", "company": "Clinic", "locale": "ar"}
     assert (await client.post("/public/leads", json=lead)).status_code == 201

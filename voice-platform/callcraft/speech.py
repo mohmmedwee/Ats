@@ -13,7 +13,8 @@ from __future__ import annotations
 
 import asyncio
 import re
-from dataclasses import dataclass
+from collections.abc import AsyncIterator
+from dataclasses import dataclass, field
 from typing import Protocol
 from xml.sax.saxutils import escape, quoteattr
 
@@ -24,7 +25,7 @@ from callcraft.config import Settings
 
 ARABIC = re.compile(r"[؀-ۿ]")
 
-# Default neural voices per locale (Azure names). Agents may override.
+# Default neural voice per locale (Azure names). Agents may override.
 AZURE_VOICES = {
     "ar-SA": "ar-SA-ZariyahNeural",
     "ar-AE": "ar-AE-FatimaNeural",
@@ -35,9 +36,53 @@ AZURE_VOICES = {
     "ar-BH": "ar-BH-LailaNeural",
     "ar-OM": "ar-OM-AyshaNeural",
     "ar-MA": "ar-MA-MounaNeural",
+    "ar-IQ": "ar-IQ-RanaNeural",
+    "ar-LB": "ar-LB-LaylaNeural",
+    "ar-SY": "ar-SY-AmanyNeural",
     "en-US": "en-US-AvaNeural",
     "en-GB": "en-GB-SoniaNeural",
 }
+
+# The voice catalog offered through the speech API: (voice id, locale, gender).
+AZURE_CATALOG: list[tuple[str, str, str]] = [
+    ("ar-SA-ZariyahNeural", "ar-SA", "female"),
+    ("ar-SA-HamedNeural", "ar-SA", "male"),
+    ("ar-AE-FatimaNeural", "ar-AE", "female"),
+    ("ar-AE-HamdanNeural", "ar-AE", "male"),
+    ("ar-KW-NouraNeural", "ar-KW", "female"),
+    ("ar-KW-FahedNeural", "ar-KW", "male"),
+    ("ar-QA-AmalNeural", "ar-QA", "female"),
+    ("ar-QA-MoazNeural", "ar-QA", "male"),
+    ("ar-BH-LailaNeural", "ar-BH", "female"),
+    ("ar-BH-AliNeural", "ar-BH", "male"),
+    ("ar-OM-AyshaNeural", "ar-OM", "female"),
+    ("ar-OM-AbdullahNeural", "ar-OM", "male"),
+    ("ar-EG-SalmaNeural", "ar-EG", "female"),
+    ("ar-EG-ShakirNeural", "ar-EG", "male"),
+    ("ar-JO-SanaNeural", "ar-JO", "female"),
+    ("ar-JO-TaimNeural", "ar-JO", "male"),
+    ("ar-LB-LaylaNeural", "ar-LB", "female"),
+    ("ar-LB-RamiNeural", "ar-LB", "male"),
+    ("ar-SY-AmanyNeural", "ar-SY", "female"),
+    ("ar-SY-LaithNeural", "ar-SY", "male"),
+    ("ar-IQ-RanaNeural", "ar-IQ", "female"),
+    ("ar-IQ-BasselNeural", "ar-IQ", "male"),
+    ("ar-MA-MounaNeural", "ar-MA", "female"),
+    ("ar-MA-JamalNeural", "ar-MA", "male"),
+    ("en-US-AvaNeural", "en-US", "female"),
+    ("en-US-AndrewNeural", "en-US", "male"),
+    ("en-GB-SoniaNeural", "en-GB", "female"),
+    ("en-GB-RyanNeural", "en-GB", "male"),
+]
+
+TTS_SENTENCE = re.compile(r"[^.!?؟…\n]+[.!?؟…\n]*")
+
+
+@dataclass
+class Word:
+    text: str
+    start: float  # seconds from the start of the audio
+    end: float
 
 
 @dataclass
@@ -45,10 +90,13 @@ class Transcript:
     text: str
     language: str
     confidence: float = 0.0
+    words: list[Word] = field(default_factory=list)
 
 
 class STT(Protocol):
-    async def transcribe(self, pcm: bytes, languages: list[str]) -> Transcript: ...
+    async def transcribe(
+        self, pcm: bytes, languages: list[str], *, words: bool = False
+    ) -> Transcript: ...
 
 
 class TTS(Protocol):
@@ -72,11 +120,20 @@ class FakeSTT:
     def __init__(self, script: list[str] | None = None) -> None:
         self.script = list(script or [])
 
-    async def transcribe(self, pcm: bytes, languages: list[str]) -> Transcript:
-        if self.script:
-            return Transcript(self.script.pop(0), languages[0], 1.0)
+    async def transcribe(
+        self, pcm: bytes, languages: list[str], *, words: bool = False
+    ) -> Transcript:
         secs = audio.duration_seconds(pcm)
-        return Transcript(f"(you spoke for {secs:.1f} seconds)", languages[0], 1.0)
+        text = self.script.pop(0) if self.script else f"(you spoke for {secs:.1f} seconds)"
+        lang = pick_language(text, languages[0], languages[1] if len(languages) > 1 else None)
+        timed: list[Word] = []
+        if words:  # spread the words evenly over the audio
+            parts = text.split()
+            step = secs / max(1, len(parts))
+            timed = [
+                Word(w, round(i * step, 2), round((i + 1) * step, 2)) for i, w in enumerate(parts)
+            ]
+        return Transcript(text, lang, 1.0, timed)
 
 
 class FakeTTS:
@@ -91,14 +148,18 @@ class AzureSTT:
     def __init__(self, key: str, region: str, http: httpx.AsyncClient) -> None:
         self.key, self.region, self.http = key, region, http
 
-    async def _one(self, wav: bytes, language: str) -> Transcript:
+    async def _one(self, wav: bytes, language: str, words: bool) -> Transcript:
         url = (
             f"https://{self.region}.stt.speech.microsoft.com/speech/recognition/"
             "conversation/cognitiveservices/v1"
         )
         resp = await self.http.post(
             url,
-            params={"language": language, "format": "detailed"},
+            params={
+                "language": language,
+                "format": "detailed",
+                **({"wordLevelTimestamps": "true"} if words else {}),
+            },
             content=wav,
             headers={
                 "Ocp-Apim-Subscription-Key": self.key,
@@ -112,14 +173,25 @@ class AzureSTT:
         if data.get("RecognitionStatus") != "Success" or not data.get("NBest"):
             return Transcript("", language, 0.0)
         best = data["NBest"][0]
+        tick = 1e-7  # Azure offsets are in 100 ns units
+        timed = [
+            Word(
+                str(w.get("Word", "")),
+                round(w.get("Offset", 0) * tick, 2),
+                round((w.get("Offset", 0) + w.get("Duration", 0)) * tick, 2),
+            )
+            for w in best.get("Words", []) or []
+        ]
         return Transcript(
-            best.get("Display", "").strip(), language, float(best.get("Confidence", 0))
+            best.get("Display", "").strip(), language, float(best.get("Confidence", 0)), timed
         )
 
-    async def transcribe(self, pcm: bytes, languages: list[str]) -> Transcript:
+    async def transcribe(
+        self, pcm: bytes, languages: list[str], *, words: bool = False
+    ) -> Transcript:
         wav = audio.to_wav(pcm)
-        # Bilingual agents: recognise in both languages at once, keep the surer one.
-        results = await asyncio.gather(*(self._one(wav, lang) for lang in languages))
+        # Several candidate languages/dialects: recognise in all at once, keep the surest.
+        results = await asyncio.gather(*(self._one(wav, lang, words) for lang in languages))
         return max(results, key=lambda r: (bool(r.text), r.confidence))
 
 
@@ -154,8 +226,15 @@ class OpenAICompatibleSTT:
     def __init__(self, base_url: str, api_key: str, model: str, http: httpx.AsyncClient) -> None:
         self.base, self.key, self.model, self.http = base_url.rstrip("/"), api_key, model, http
 
-    async def transcribe(self, pcm: bytes, languages: list[str]) -> Transcript:
-        data = {"model": self.model, "response_format": "json"}
+    async def transcribe(
+        self, pcm: bytes, languages: list[str], *, words: bool = False
+    ) -> Transcript:
+        data: dict[str, str] = {
+            "model": self.model,
+            "response_format": "verbose_json" if words else "json",
+        }
+        if words:
+            data["timestamp_granularities[]"] = "word"
         if len(languages) == 1:  # let the model detect the language when bilingual
             data["language"] = languages[0].split("-")[0]
         resp = await self.http.post(
@@ -166,7 +245,12 @@ class OpenAICompatibleSTT:
             timeout=20,
         )
         resp.raise_for_status()
-        text = str(resp.json().get("text", "")).strip()
+        body = resp.json()
+        text = str(body.get("text", "")).strip()
+        timed = [
+            Word(str(w.get("word", "")).strip(), float(w.get("start", 0)), float(w.get("end", 0)))
+            for w in body.get("words", []) or []
+        ]
         lang = (
             next((x for x in languages if x.startswith("ar")), languages[0])
             if ARABIC.search(text)
@@ -174,7 +258,7 @@ class OpenAICompatibleSTT:
             if len(languages) > 1
             else languages[0]
         )
-        return Transcript(text, lang, 1.0 if text else 0.0)
+        return Transcript(text, lang, 1.0 if text else 0.0, timed)
 
 
 class OpenAICompatibleTTS:
@@ -231,3 +315,79 @@ def build_speech(settings: Settings, http: httpx.AsyncClient) -> tuple[STT, TTS]
         case _:
             tts = FakeTTS()
     return stt, tts
+
+
+def voice_catalog(settings: Settings) -> list[dict[str, str]]:
+    """Voices the configured TTS provider offers, for the speech API and dashboard."""
+    from callcraft.dialects import DIALECTS
+
+    labels = {locale: label for label, locale in DIALECTS.values()}
+    if settings.tts_provider == "azure":
+        return [
+            {"id": v, "locale": loc, "gender": g, "dialect": labels.get(loc, loc)}
+            for v, loc, g in AZURE_CATALOG
+        ]
+    # Self-hosted and fake providers: the server decides; expose its default voice.
+    return [{"id": "default", "locale": "ar-SA", "gender": "", "dialect": "server default"}]
+
+
+def split_for_speech(text: str, max_chars: int = 400) -> list[str]:
+    """Sentences (or pieces of over-long ones) small enough to synthesise one by one."""
+    out: list[str] = []
+    for m in TTS_SENTENCE.finditer(text):
+        sentence = m.group(0).strip()
+        while len(sentence) > max_chars:
+            cut = sentence.rfind(" ", 0, max_chars)
+            cut = cut if cut > 0 else max_chars
+            out.append(sentence[:cut].strip())
+            sentence = sentence[cut:].strip()
+        if sentence:
+            out.append(sentence)
+    return out
+
+
+async def synthesize_stream(
+    tts: TTS, text: str, *, language: str, voice: str
+) -> AsyncIterator[bytes]:
+    """Speak long text sentence by sentence; the first audio arrives after one sentence."""
+    for sentence in split_for_speech(text):
+        yield await tts.synthesize(sentence, language=language, voice=voice)
+
+
+async def transcribe_long(
+    stt: STT, pcm: bytes, languages: list[str], *, words: bool = False
+) -> tuple[Transcript, list[dict[str, object]]]:
+    """Transcribe audio of any length: split at pauses into chunks of at most 30 s,
+    recognise them concurrently, and stitch the text and word times back together."""
+    chunks = audio.split_long(pcm)
+    sem = asyncio.Semaphore(4)
+
+    async def one(chunk: bytes) -> Transcript:
+        async with sem:
+            return await stt.transcribe(chunk, languages, words=words)
+
+    parts = await asyncio.gather(*(one(c) for c in chunks))
+    offset = 0.0
+    segments: list[dict[str, object]] = []
+    all_words: list[Word] = []
+    for chunk, part in zip(chunks, parts, strict=True):
+        length = audio.duration_seconds(chunk)
+        if part.text:
+            segments.append(
+                {
+                    "start": round(offset, 2),
+                    "end": round(offset + length, 2),
+                    "text": part.text,
+                    "language": part.language,
+                }
+            )
+        all_words += [
+            Word(w.text, round(w.start + offset, 2), round(w.end + offset, 2)) for w in part.words
+        ]
+        offset += length
+    texts = [p for p in parts if p.text]
+    langs = [p.language for p in texts]
+    language = max(set(langs), key=langs.count) if langs else languages[0]
+    confidence = sum(p.confidence for p in texts) / len(texts) if texts else 0.0
+    text = " ".join(p.text for p in texts)
+    return Transcript(text, language, confidence, all_words), segments

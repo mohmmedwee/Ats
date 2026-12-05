@@ -38,6 +38,8 @@ DIALECTS = {
     "ar-JO": "Levantine (Jordanian) Arabic",
     "ar-LB": "Levantine (Lebanese) Arabic",
     "ar-MA": "Moroccan Darija",
+    "ar-IQ": "Iraqi Arabic",
+    "ar-SY": "Levantine (Syrian) Arabic",
     "ar": "Modern Standard Arabic",
 }
 
@@ -126,6 +128,11 @@ def language_guidance(agent: Agent) -> str:
             "words so they are read aloud naturally. Use local courtesy (e.g. greeting back "
             "'وعليكم السلام' when greeted with 'السلام عليكم')."
         )
+        if getattr(agent, "match_dialect", False):
+            parts.append(
+                "If the caller speaks a different Arabic dialect from yours, mirror it: answer "
+                "in the caller's dialect, naturally, without commenting on it."
+            )
     if agent.secondary_language:
         parts.append(
             f"You are bilingual: if the caller speaks {describe(agent.secondary_language)}, "

@@ -1,6 +1,6 @@
 # Callcraft — company plan
 
-*Working name. Draft v0.2, December 2026. Market figures and vendor prices below are
+*Working name. Draft v0.3, December 2026. Market figures and vendor prices below are
 assumptions to verify before they go in front of investors; they are labelled as such.*
 
 ## 1. One line
@@ -22,7 +22,7 @@ staff are expensive and hard to retain. Existing options are poor:
 
 ## 3. The product
 
-A platform with two faces over one engine:
+A platform with three layers over one engine:
 
 1. **For businesses (no-code).** Pick a template (dental receptionist, home-services
    dispatcher, restaurant reservations, property leasing), edit what the agent knows,
@@ -32,6 +32,10 @@ A platform with two faces over one engine:
 2. **For developers (API).** The same agents over REST: create agents, place outbound
    calls with per-call context, receive signed webhooks, give agents tools that call
    your endpoints mid-conversation.
+3. **Speech building blocks (API).** Arabic-first speech-to-text (batch with word
+   timestamps, realtime with partial results, dialect detected on every result) and
+   text-to-speech with a voice per dialect, for teams that bring their own logic. A
+   no-signup playground on the website lets anyone try them in seconds.
 
 What is built today is in the [README](../README.md); what comes next is in the
 [roadmap](roadmap.md).
@@ -91,20 +95,37 @@ under their own brand (white-label tier).
 
 ## 5. Pricing
 
-Usage-based with platform tiers, billed per second (implemented in `callcraft/billing.py`):
+Prepaid credits in Saudi riyals, one balance for every product (implemented in
+`callcraft/billing.py`; 1 credit = 0.001 SAR at list price). All figures are launch
+assumptions to test with design partners and check against COGS (section 6).
 
-| Plan | Monthly | Included minutes | Overage / min | Concurrent calls |
-|---|---|---|---|---|
-| Starter | $0 | — | $0.14 | 5 |
-| Growth | $499 | 5,000 | $0.11 | 25 |
-| Scale | $1,999 | 25,000 | $0.09 | 100 |
-| Enterprise | custom | custom | from $0.07 | 500+ |
+| Product | Unit | List price | On the largest pack |
+|---|---|---|---|
+| Voice agent, web and app | minute, billed per second | 0.40 SAR | ~0.34 SAR |
+| Voice agent, phone (carrier included) | minute, billed per second | 0.55 SAR | ~0.47 SAR |
+| Speech-to-text, batch | audio minute | 0.015 SAR (0.90 / hour) | ~0.013 SAR |
+| Speech-to-text, realtime | audio minute | 0.025 SAR (1.50 / hour) | ~0.021 SAR |
+| Text-to-speech | 1,000 characters | 0.20 SAR | ~0.17 SAR |
 
-Add-ons later: HIPAA-ready workspace, premium voices, white-label, dedicated numbers.
+| Pack | Price | Credits | Concurrent calls |
+|---|---|---|---|
+| Free (on sign-up) | 0 | 5,000 | 2 |
+| Starter | 99 SAR | 100,000 | 5 |
+| Growth | 449 SAR | 500,000 | 25 |
+| Scale | 1,699 SAR | 2,000,000 | 100 |
+| Enterprise | custom, invoiced monthly | — | 500+ |
 
-Framing for the buyer: a 2,000-minute month on Starter is about $280, against a
-part-time receptionist or an answering service charging per call. Sell on booked
-appointments, not minutes.
+Credits expire 12 months after purchase; new usage pauses at zero balance. Prepaid
+credit removes collections risk and suits self-serve developers; enterprises and
+government buyers get monthly invoicing (`invoice` billing mode), volume rates and
+private deployment.
+
+Framing for the buyer: a clinic taking 2,000 phone minutes a month spends about
+1,100 SAR at list price, well under the monthly cost of one receptionist. Sell on
+booked appointments, not minutes.
+
+To build: payment-gateway checkout (mada, cards, Apple Pay) wired to the top-up
+endpoint, low-balance emails, and auto top-up.
 
 ## 6. Unit economics (assumptions to verify)
 
@@ -119,10 +140,8 @@ Cost per connected minute, current turn-based telephony channel:
 | Infrastructure, support, payment fees | $0.005–0.01 | |
 | **Total COGS** | **~$0.055–0.125** | |
 
-At $0.11–0.14 list that is a thin-to-moderate gross margin on the turn-based channel.
-The streaming channel (own STT/TTS contracts, roadmap phase 2) is the main margin lever,
-targeting COGS of $0.04–0.06/min and 55–65% gross margin. Prompt caching and per-agent
-effort tuning are the model-side levers; model choice per agent is already configurable.
+At the phone list price of 0.55 SAR (about $0.15) per minute, or about $0.125 on the
+largest pack, that is a thin-to-moderate gross margin on the turn-based channel.
 
 ## 7. Competition
 
@@ -132,10 +151,30 @@ vertical players in dental and home services, plus legacy answering services and
 centre vendors adding AI.
 
 In the GCC, expect competition from national AI champions building Arabic models and
-voice products (for example HUMAIN in Saudi Arabia), from telecom operators, and from
-contact-centre vendors localising their products. We have not verified their current
-voice-agent offerings; research them before positioning against them. Partnering (for
-example, running on a national Arabic model in sovereign deployments) may beat competing.
+voice products, from telecom operators, and from contact-centre vendors localising
+their products.
+
+The closest is HUMAIN Voice (voice.humain.com, Saudi Arabia). Its public site, read in
+December 2026, lists: Arabic/English speech-to-text (fast, batch and realtime, with word
+timestamps and live diarization), text-to-speech, and speech-to-speech voice agents that
+reply in the caller's dialect; 15+ dialects with automatic detection and code-switching;
+TypeScript and Python SDKs; a no-signup playground; KSA data residency and private
+deployment; and prepaid credit packs in SAR. That is close to our product surface, from
+a well-funded national player. Re-check it before any investor or sales conversation.
+
+How we differ, and where we must be honest:
+
+- **Complete agents for businesses, not only APIs**: templates, tools that act in
+  customer systems, phone numbers, post-call analysis and webhooks, a no-code dashboard.
+- **Trust guarantees in the platform** (disclosure, consent, calling hours, redaction,
+  audit) rather than left to each integrator.
+- **Model choice and portability**: Claude in the managed cloud, any self-hosted model
+  on-premises, and swappable speech vendors, including running on a national Arabic
+  model where a buyer requires it.
+- **Gaps today**: our speech recognition and voices come from third-party or
+  self-hosted engines, not our own Arabic models; diarization and voice cloning are not
+  built; dialect detection is a heuristic. Partnering with a national model provider
+  for sovereign deals may beat competing with it.
 
 Where we intend to win:
 
